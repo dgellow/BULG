@@ -283,8 +283,9 @@ const Gen = struct {
     }
 
     /// Two programs whose stages have one entry point's name must have one text for it (a
-    /// library holds one function of a name). Shared names are made so that this holds;
-    /// a program named as another's shared module could still clash, and is refused here.
+    /// library holds one function of a name). Names are made of what the text is made of,
+    /// so that this holds, but for two modules whose names spell one (`a/b` and `a_b`):
+    /// refused here.
     fn oneTextPerEntry(g: *Gen, p: *const Ir.Program, stage: Ir.Stage, text: []const u8) Error!void {
         const name = try emit.entryName(g.s, p, stage, g.a);
         // (the text is freed once written: its hash is kept)
@@ -295,7 +296,7 @@ const Gen = struct {
             return;
         }
         if (got.value_ptr.hash == hash) return;
-        g.why = try std.fmt.allocPrint(g.a, "the MSL entry point {s} of program {s} is named as program {s}'s, with another text: rename one of the programs", .{ name, p.name, got.value_ptr.program });
+        g.why = try std.fmt.allocPrint(g.a, "the MSL entry point {s} of program {s} has another text in program {s}: two modules make one name (`/` is `_` in it); rename one", .{ name, p.name, got.value_ptr.program });
         return error.Unsupported;
     }
 

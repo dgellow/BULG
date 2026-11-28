@@ -91,40 +91,24 @@ pub const Error = error{
     Unsupported,
 };
 
-/// The name of a stage's entry point in MSL (GLSL's is `main`). A stage that is the same
-/// text in every program that uses it is named after its module, `<module>_vert` or
-/// `<module>_frag` (`/` and anything else not a letter or a digit as `_`): the programs
-/// that share it share one function, compiled once, one in a library. A stage the program
-/// changes is named after the program, `<program>_vert` or `<program>_frag`. A program
-/// changes a stage when the values it gives spec constants change the stage's text, when
-/// the stage reads the program's loose uniforms (their `bulg_Params` is the program's,
-/// both stages'), or when the program fills one of the stage's `extern`s.
+/// The name of a stage's entry point in MSL (GLSL's is `main`): what the stage is made of,
+/// so that one name is one text across a tree. A stage is its modules and what its program
+/// gives it (`reach.Inputs`: the values of the spec constants it reads, the program's loose
+/// uniforms when it reads any, the functions that fill its externs):
+/// - given nothing a program can change, it is one text in every program that uses it,
+///   named after its module, `<module>_vert` or `<module>_frag` (`/` and anything else not
+///   a letter or a digit as `_`);
+/// - else after its module and its inputs, `<module>_vert_<12 hex digits>`: programs that
+///   give the stage the same inputs share it too.
+/// Programs that share a name share one function: compiled once, one in a library.
 pub fn entryName(s: *const Session, prog: *const Ir.Program, stage: Ir.Stage, a: std.mem.Allocator) Error![]const u8 {
     const info = (if (stage == .vertex) prog.vertex else prog.fragment) orelse return error.NotChecked;
-    const suffix = if (stage == .vertex) "_vert" else "_frag";
-    const shared = !(try stageDependsOnProgram(s, prog, info, stage, a));
-    const base = if (shared) s.modules[info.entry].name else prog.name;
-    const n = try a.alloc(u8, base.len + suffix.len);
-    for (base, 0..) |c, i| n[i] = if (std.ascii.isAlphanumeric(c)) c else '_';
-    @memcpy(n[base.len..], suffix);
-    return n;
-}
-
-fn stageDependsOnProgram(s: *const Session, prog: *const Ir.Program, info: Ir.StageInfo, stage: Ir.Stage, a: std.mem.Allocator) Error!bool {
-    if (info.externs.len > 0) return true;
-    // the program's loose uniforms, read by this stage
-    const m = try metalBindings(s, prog, stage, a);
-    if (m.params_size > 0) return true;
-    if (prog.specs.len == 0) return false;
-    // its spec values: the stage as the program has it, and as with none given (what
-    // every program that gives none has)
-    var none = prog.*;
-    none.specs = &.{};
-    var with = try emitNamed(s, prog, stage, .msl, a, null, "bulg_entry");
-    defer with.deinit(a);
-    var without = try emitNamed(s, &none, stage, .msl, a, null, "bulg_entry");
-    defer without.deinit(a);
-    return !std.mem.eql(u8, with.text, without.text);
+    const in = try reach.inputs(s, prog, info, a);
+    var name: std.ArrayList(u8) = .empty;
+    for (s.modules[info.entry].name) |c| try name.append(a, if (std.ascii.isAlphanumeric(c)) c else '_');
+    try name.appendSlice(a, if (stage == .vertex) "_vert" else "_frag");
+    if (!in.none(s)) try name.print(a, "_{x:0>12}", .{in.hash(s) >> 16});
+    return name.items;
 }
 
 /// The text of `stage` of `prog`, in `out`'s memory. The program must have linked, with

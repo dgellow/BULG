@@ -29,6 +29,9 @@ pub const Reach = struct {
     specs: eval.Specs,
     /// in the order they were found: functions callees first, then what they use
     decls: std.ArrayList(Decl) = .empty,
+    /// the spec constants the stage reads after specialisation: in the conditions it folds,
+    /// and as values it uses (each once)
+    specs_read: std.ArrayList(Ir.Ref) = .empty,
 
     fn mod(e: *Reach, mi: u32) *const Ir.Module {
         return &e.s.modules[mi];
@@ -78,7 +81,10 @@ pub const Reach = struct {
             .local => |d| try e.useExpr(mi, d.init),
             .expr => |x| try e.useExpr(mi, x),
             .@"if" => |d| {
-                if (e.folded(mi, d.cond)) |taken| return e.useStmt(mi, if (taken) d.then else d.@"else");
+                if (e.folded(mi, d.cond)) |taken| {
+                    try e.readSpecs(mi, d.cond);
+                    return e.useStmt(mi, if (taken) d.then else d.@"else");
+                }
                 try e.useExpr(mi, d.cond);
                 try e.useStmt(mi, d.then);
                 try e.useStmt(mi, d.@"else");
@@ -109,6 +115,7 @@ pub const Reach = struct {
                     }
                 } else if (try e.addDecl(.{ .global = r })) {
                     try e.useType(g.type);
+                    if (g.kind == .spec) try e.readSpec(r);
                     if (g.kind != .spec or e.specs.get(r) == null) try e.useExpr(r.module, g.init);
                 }
             },
@@ -126,7 +133,10 @@ pub const Reach = struct {
                 try e.useExpr(mi, d.rhs);
             },
             .ternary => |d| {
-                if (e.folded(mi, d.cond)) |taken| return e.useExpr(mi, if (taken) d.then else d.@"else");
+                if (e.folded(mi, d.cond)) |taken| {
+                    try e.readSpecs(mi, d.cond);
+                    return e.useExpr(mi, if (taken) d.then else d.@"else");
+                }
                 try e.useExpr(mi, d.cond);
                 try e.useExpr(mi, d.then);
                 try e.useExpr(mi, d.@"else");
@@ -138,6 +148,38 @@ pub const Reach = struct {
             .swizzle => |d| try e.useExpr(mi, d.base),
             .field => |d| try e.useExpr(mi, d.base),
             .array_length => |d| try e.useExpr(mi, d.base),
+        }
+    }
+
+    fn readSpec(e: *Reach, r: Ir.Ref) Error!void {
+        for (e.specs_read.items) |x| if (x.module == r.module and x.index == r.index) return;
+        try e.specs_read.append(e.a, r);
+    }
+
+    /// The spec constants a folded condition reads (directly or through aliases and
+    /// constants): the branch kept is theirs.
+    fn readSpecs(e: *Reach, mi: u32, x: Ir.ExprId) Error!void {
+        if (x == .none) return;
+        const m = e.mod(mi);
+        switch (m.expr(x).data) {
+            .global => |r| {
+                const g = e.mod(r.module).globals[r.index];
+                if (g.kind == .spec) return e.readSpec(r);
+                if (g.kind == .@"const") try e.readSpecs(r.module, g.init);
+            },
+            .alias => |r| try e.readSpecs(r.module, e.mod(r.module).aliases[r.index].value),
+            .unary => |d| try e.readSpecs(mi, d.operand),
+            .binary => |d| {
+                try e.readSpecs(mi, d.lhs);
+                try e.readSpecs(mi, d.rhs);
+            },
+            .ternary => |d| {
+                try e.readSpecs(mi, d.cond);
+                try e.readSpecs(mi, d.then);
+                try e.readSpecs(mi, d.@"else");
+            },
+            .construct => |l| for (m.list(l)) |a| try e.readSpecs(mi, @fromBackingInt(@intCast(a))),
+            else => {},
         }
     }
 
@@ -359,6 +401,105 @@ pub fn stage(s: *const Session, prog: *const Ir.Program, info: Ir.StageInfo, a: 
     var r: Reach = .{ .s = s, .a = a, .info = info, .specs = .{ .values = prog.specs } };
     try r.collect();
     return r;
+}
+
+/// What a program gives one of its stages, which the stage's text is made of besides its
+/// modules: the values of the spec constants the stage reads after specialisation, the
+/// program's loose uniforms when the stage reads any (`bulg_Params` is the program's, both
+/// stages'), and the functions that fill the stage's externs. Two programs that give a
+/// stage of one module the same inputs have one text for it.
+pub const Inputs = struct {
+    /// each spec the stage reads, with the value it has in the program (given, or its
+    /// default), in the order of the modules and their declarations
+    specs: []const struct { spec: Ir.Ref, value: Ir.Const },
+    /// the program's loose uniforms, when the stage reads any (else none)
+    loose: []const Ir.Ref,
+    externs: []const Ir.Extern,
+
+    /// No input a program can change: every spec read has its default, no loose uniforms,
+    /// no externs. Every program that uses the stage then has it as one text.
+    pub fn none(in: Inputs, s: *const Session) bool {
+        if (in.loose.len > 0 or in.externs.len > 0) return false;
+        for (in.specs) |sp| {
+            const g = s.modules[sp.spec.module].globals[sp.spec.index];
+            const default = eval.constant(s.modules, sp.spec.module, g.init, .{ .values = &.{} }) orelse return false;
+            if (!default.eql(sp.value)) return false;
+        }
+        return true;
+    }
+
+    /// The inputs as one number: equal inputs, equal hash. Made of names (modules,
+    /// globals, functions, types), not of a session's indices: a module added elsewhere
+    /// in the tree changes no name.
+    pub fn hash(in: Inputs, s: *const Session) u64 {
+        var h: std.hash.Wyhash = .init(0);
+        for (in.specs) |sp| {
+            h.update("spec");
+            ref(&h, s, sp.spec);
+            const bits: u32 = switch (sp.value) {
+                .bool => |b| @intFromBool(b),
+                .int => |i| @bitCast(i),
+                .uint => |u| u,
+                .float => |f| @bitCast(f),
+            };
+            h.update(@tagName(sp.value));
+            h.update(std.mem.asBytes(&bits));
+        }
+        for (in.loose) |r| {
+            h.update("loose");
+            ref(&h, s, r);
+            var buf: [128]u8 = undefined;
+            h.update(s.pool.name(s.modules[r.module].globals[r.index].type, &buf));
+        }
+        for (in.externs) |x| {
+            h.update("extern");
+            fnRef(&h, s, x.hole);
+            fnRef(&h, s, x.fill);
+        }
+        return h.final();
+    }
+
+    fn ref(h: *std.hash.Wyhash, s: *const Session, r: Ir.Ref) void {
+        h.update(s.modules[r.module].name);
+        h.update("\x00");
+        h.update(s.modules[r.module].globals[r.index].name);
+        h.update("\x00");
+    }
+
+    fn fnRef(h: *std.hash.Wyhash, s: *const Session, r: Ir.Ref) void {
+        h.update(s.modules[r.module].name);
+        h.update("\x00");
+        h.update(s.modules[r.module].functions[r.index].name);
+        h.update("\x00");
+    }
+};
+
+/// What `prog` gives its stage `info` (see `Inputs`), in `a`.
+pub fn inputs(s: *const Session, prog: *const Ir.Program, info: Ir.StageInfo, a: std.mem.Allocator) Error!Inputs {
+    const r = try stage(s, prog, info, a);
+    const Sp = @typeInfo(@FieldType(Inputs, "specs")).pointer.child;
+    var specs: std.ArrayList(Sp) = .empty;
+    const sorted = try a.dupe(Ir.Ref, r.specs_read.items);
+    std.mem.sort(Ir.Ref, sorted, {}, struct {
+        fn lt(_: void, x: Ir.Ref, y: Ir.Ref) bool {
+            return if (x.module != y.module) x.module < y.module else x.index < y.index;
+        }
+    }.lt);
+    for (sorted) |sr| {
+        const g = s.modules[sr.module].globals[sr.index];
+        const v = r.specs.get(sr) orelse eval.constant(s.modules, sr.module, g.init, r.specs) orelse continue;
+        try specs.append(a, .{ .spec = sr, .value = v });
+    }
+    var reads_loose = false;
+    for (r.decls.items) |d| if (d == .global and isLoose(s.modules[d.global.module].globals[d.global.index])) {
+        reads_loose = true;
+        break;
+    };
+    return .{
+        .specs = specs.items,
+        .loose = if (reads_loose) try looseUniforms(s, prog, a) else &.{},
+        .externs = info.externs,
+    };
 }
 
 /// A program's loose uniforms and params (not samplers, not in a block): what its

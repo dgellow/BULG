@@ -47,7 +47,7 @@ struct bulg_FragmentIn {
 struct bulg_FragmentOut {
   float4 fragColor [[color(0)]];
 };
-[[fragment]] bulg_FragmentOut reef_frag(
+[[fragment]] bulg_FragmentOut world_main_frag_7956fb4784a7(
     bulg_FragmentIn bulg_in [[stage_in]],
     constant Frame& bulg_Frame_buffer [[buffer(0)]]) {
   bulg_Stage s;

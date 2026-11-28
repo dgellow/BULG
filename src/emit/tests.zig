@@ -321,7 +321,17 @@ test "loose uniforms are one std140 block, the same in both stages" {
     try testing.expectEqual(@as(u32, 32), pb.size);
 }
 
-test "MSL entry points: a stage every program has as one text is named after its module, one a program changes after the program" {
+fn isHashed(name: []const u8, prefix: []const u8) bool {
+    if (!std.mem.startsWith(u8, name, prefix) or name.len != prefix.len + 13 or name[prefix.len] != '_') return false;
+    for (name[prefix.len + 1 ..]) |c| if (!std.ascii.isHex(c)) return false;
+    return true;
+}
+
+fn entryOf(s: *const Session, p: []const u8, st: @import("../ir/Ir.zig").Stage, a: std.mem.Allocator) ![]const u8 {
+    return emit.entryName(s, s.findProgram(p).?, st, a);
+}
+
+test "MSL entry points: a stage given nothing a program changes is its module's, one given something is its module's and its inputs'" {
     var s = try session(&(world ++ [_]File{
         .{
             "tinted.bulg",
@@ -337,52 +347,101 @@ test "MSL entry points: a stage every program has as one text is named after its
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const name = struct {
-        fn of(ss: *const Session, p: []const u8, st: @import("../ir/Ir.zig").Stage, al: std.mem.Allocator) ![]const u8 {
-            return emit.entryName(ss, ss.findProgram(p).?, st, al);
-        }
-    }.of;
-    // the full-screen vertex stage: the same in reef and plain, so one function
-    try testing.expectEqualStrings("fullscreen_vert", try name(&s, "reef", .vertex, a));
-    try testing.expectEqualStrings("fullscreen_vert", try name(&s, "plain", .vertex, a));
+    // the full-screen vertex stage: reef's specs are its fragment's, so one function
+    try testing.expectEqualStrings("fullscreen_vert", try entryOf(&s, "reef", .vertex, a));
+    try testing.expectEqualStrings("fullscreen_vert", try entryOf(&s, "plain", .vertex, a));
     var rv = try emit.emit(&s, s.findProgram("reef").?, .vertex, .msl, testing.allocator);
     defer rv.deinit(testing.allocator);
     var pv = try emit.emit(&s, s.findProgram("plain").?, .vertex, .msl, testing.allocator);
     defer pv.deinit(testing.allocator);
     try testing.expectEqualStrings(rv.text, pv.text);
     try testing.expect(std.mem.indexOf(u8, rv.text, "[[vertex]] bulg_VertexOut fullscreen_vert(") != null);
-    // a fragment the program fills (`scene`) and specialises: the program's
-    try testing.expectEqualStrings("reef_frag", try name(&s, "reef", .fragment, a));
-    try testing.expectEqualStrings("plain_frag", try name(&s, "plain", .fragment, a));
-    // a vertex stage that reads the program's loose uniforms (its bulg_Params): the program's
-    try testing.expectEqualStrings("tinted_vert", try name(&s, "tinted", .vertex, a));
-    // what a host looks up is the same name
-    try testing.expectEqualStrings("fullscreen_vert", (try emit.metalStage(&s, s.findProgram("plain").?, .vertex, a)).entry);
+    // the world's fragment: its extern filled (and reef's specs), so its inputs' name
+    const rf = try entryOf(&s, "reef", .fragment, a);
+    const pf = try entryOf(&s, "plain", .fragment, a);
+    try testing.expect(isHashed(rf, "world_main_frag"));
+    try testing.expect(isHashed(pf, "world_main_frag"));
+    try testing.expect(!std.mem.eql(u8, rf, pf));
+    // a vertex stage that reads the program's loose uniforms
+    try testing.expect(isHashed(try entryOf(&s, "tinted", .vertex, a), "tinted_vert"));
+    // what a host looks up is the same name, and it is in the text
+    try testing.expectEqualStrings(rf, (try emit.metalStage(&s, s.findProgram("reef").?, .fragment, a)).entry);
+    var rft = try emit.emit(&s, s.findProgram("reef").?, .fragment, .msl, testing.allocator);
+    defer rft.deinit(testing.allocator);
+    try testing.expect(std.mem.indexOf(u8, rft.text, rf) != null);
     // GLSL keeps `main`
     var g = try emit.emit(&s, s.findProgram("reef").?, .vertex, .es300, testing.allocator);
     defer g.deinit(testing.allocator);
     try testing.expect(std.mem.indexOf(u8, g.text, "void main()") != null);
 }
 
-test "MSL entry points: a name is one text across the tree, or the generated Zig is refused" {
-    // program `fullscreen` changes its vertex stage (a loose uniform), so it is
-    // `fullscreen_vert`, as the shared module's: two texts of one name
-    var s = try session(&(world ++ [_]File{
+test "MSL entry points: the spec values a stage reads are its inputs, the others are not; equal inputs, one function" {
+    var s = try session(&.{
         .{
-            "clash.bulg",
-            \\uniform float uK;
+            "wave.bulg",
+            \\spec float AMP = 0.;
             \\out vec2 vUv;
-            \\void main(){ vUv = vec2(uK); gl_Position = vec4(0.,0.,0.,1.); }
-            \\program fullscreen { vertex "clash"; fragment "clashf"; }
+            \\void main(){ vUv = vec2(AMP); gl_Position = vec4(0.,0.,0.,1.); }
         },
-        .{ "clashf.bulg", "in vec2 vUv;\nout vec4 o;\nvoid main(){ o = vec4(vUv, 0., 1.); }\n" },
-    }));
+        .{
+            "shade.bulg",
+            \\spec bool LOUD = false;
+            \\const bool QUIET = !LOUD;
+            \\in vec2 vUv;
+            \\out vec4 o;
+            \\void main(){ if (QUIET) { o = vec4(vUv, 0., 1.); } else { o = vec4(1.); } }
+            \\program template t { vertex "wave"; fragment "shade"; }
+            \\program quiet : t;
+            \\program loud : t { spec LOUD = true; }
+            \\program moved : t { spec AMP = 2.; }
+            \\program moved_too : t { spec AMP = 2.; }
+            \\program still : t { spec AMP = 0.; }
+        },
+    });
+    defer s.deinit();
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    // LOUD is read by the fragment only (through a constant, in a folded condition)
+    try testing.expectEqualStrings("wave_vert", try entryOf(&s, "quiet", .vertex, a));
+    try testing.expectEqualStrings("wave_vert", try entryOf(&s, "loud", .vertex, a));
+    try testing.expectEqualStrings("shade_frag", try entryOf(&s, "quiet", .fragment, a));
+    try testing.expect(isHashed(try entryOf(&s, "loud", .fragment, a), "shade_frag"));
+    // AMP changes the vertex stage; two programs giving it the same value share it
+    const mv = try entryOf(&s, "moved", .vertex, a);
+    try testing.expect(isHashed(mv, "wave_vert"));
+    try testing.expectEqualStrings(mv, try entryOf(&s, "moved_too", .vertex, a));
+    try testing.expectEqualStrings("shade_frag", try entryOf(&s, "moved", .fragment, a));
+    // a value given that is the default is no input
+    try testing.expectEqualStrings("wave_vert", try entryOf(&s, "still", .vertex, a));
+    // and the names are what the texts are: equal names, equal texts
+    var m1 = try emit.emit(&s, s.findProgram("moved").?, .vertex, .msl, testing.allocator);
+    defer m1.deinit(testing.allocator);
+    var m2 = try emit.emit(&s, s.findProgram("moved_too").?, .vertex, .msl, testing.allocator);
+    defer m2.deinit(testing.allocator);
+    try testing.expectEqualStrings(m1.text, m2.text);
+}
+
+test "MSL entry points: a name is one text across the tree, or the generated Zig is refused" {
+    // `fs/x` and `fs_x` both make `fs_x_vert`, with two texts
+    var s = try session(&.{
+        .{ "fs/x.bulg", "out vec2 vUv;\nvoid main(){ vUv = vec2(1.); gl_Position = vec4(0.,0.,0.,1.); }\n" },
+        .{ "fs_x.bulg", "out vec2 vUv;\nvoid main(){ vUv = vec2(2.); gl_Position = vec4(0.,0.,0.,1.); }\n" },
+        .{
+            "f.bulg",
+            \\in vec2 vUv;
+            \\out vec4 o;
+            \\void main(){ o = vec4(vUv, 0., 1.); }
+            \\program one { vertex "fs/x"; fragment "f"; }
+            \\program two { vertex "fs_x"; fragment "f"; }
+        },
+    });
     defer s.deinit();
     var why: []const u8 = "";
     const zig = @import("../reflect/zig.zig");
     try testing.expectError(error.Unsupported, zig.generate(&s, .{ .dialects = &.{.msl}, .why = &why }, testing.allocator));
     defer testing.allocator.free(why);
-    try testing.expect(std.mem.indexOf(u8, why, "fullscreen_vert") != null);
+    try testing.expect(std.mem.indexOf(u8, why, "fs_x_vert") != null);
 }
 
 test "MSL entry points in the generated Zig: each program's, and each stage's in its metal table" {
@@ -396,45 +455,6 @@ test "MSL entry points in the generated Zig: each program's, and each stage's in
     var tree = try std.zig.Ast.parse(testing.allocator, src, .{});
     defer tree.deinit(testing.allocator);
     try testing.expectEqual(@as(usize, 0), tree.errors.len);
-    try testing.expect(std.mem.indexOf(u8, text, ".msl_entry = .{ .vertex = \"fullscreen_vert\", .fragment = \"reef_frag\" },") != null);
-    try testing.expect(std.mem.indexOf(u8, text, ".entry = \"plain_frag\",") != null);
-}
-
-test "MSL entry points: a spec value names a stage after its program only where it changes the stage's text" {
-    var s = try session(&.{
-        .{
-            "wave.bulg",
-            \\spec float AMP = 0.;
-            \\out vec2 vUv;
-            \\void main(){ vUv = vec2(AMP); gl_Position = vec4(0.,0.,0.,1.); }
-        },
-        .{
-            "shade.bulg",
-            \\spec bool LOUD = false;
-            \\in vec2 vUv;
-            \\out vec4 o;
-            \\void main(){ o = LOUD ? vec4(1.) : vec4(vUv, 0., 1.); }
-            \\program template t { vertex "wave"; fragment "shade"; }
-            \\program quiet : t;
-            \\program loud : t { spec LOUD = true; }
-            \\program moved : t { spec AMP = 2.; }
-        },
-    });
-    defer s.deinit();
-    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
-    defer arena.deinit();
-    const a = arena.allocator();
-    const n = struct {
-        fn of(ss: *const Session, p: []const u8, st: @import("../ir/Ir.zig").Stage, al: std.mem.Allocator) ![]const u8 {
-            return emit.entryName(ss, ss.findProgram(p).?, st, al);
-        }
-    }.of;
-    // LOUD is the fragment's: the vertex stage is still the module's
-    try testing.expectEqualStrings("wave_vert", try n(&s, "quiet", .vertex, a));
-    try testing.expectEqualStrings("wave_vert", try n(&s, "loud", .vertex, a));
-    try testing.expectEqualStrings("shade_frag", try n(&s, "quiet", .fragment, a));
-    try testing.expectEqualStrings("loud_frag", try n(&s, "loud", .fragment, a));
-    // AMP changes the vertex stage's text
-    try testing.expectEqualStrings("moved_vert", try n(&s, "moved", .vertex, a));
-    try testing.expectEqualStrings("shade_frag", try n(&s, "moved", .fragment, a));
+    try testing.expect(std.mem.indexOf(u8, text, ".msl_entry = .{ .vertex = \"fullscreen_vert\", .fragment = \"world_main_frag_") != null);
+    try testing.expect(std.mem.indexOf(u8, text, ".entry = \"fullscreen_vert\",") != null);
 }
