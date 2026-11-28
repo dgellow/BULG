@@ -1,6 +1,8 @@
 #!/bin/sh
 # Every *.metal file under DIR compiled by Apple's Metal compiler, for macOS and for iOS,
-# with fast math off (as a Metal host must compile BULG's texts: see docs/targets.md).
+# with fast math off (as a Metal host must compile BULG's texts: see docs/targets.md),
+# then linked into one library per platform: every entry point's name is unique, and a
+# stage programs share is one text (each distinct text is linked once).
 #
 #   tests/metal_compile.sh DIR
 #
@@ -17,7 +19,8 @@ start=$(date +%s)
 for f in $(find "$dir" -name '*.metal' | sort); do
   n=$((n + 1))
   for sdk in macosx iphoneos; do
-    if ! xcrun -sdk "$sdk" metal -fno-fast-math -c "$f" -o "$tmp/out.air" 2> "$tmp/log"; then
+    air="$tmp/$sdk-$(shasum "$f" | cut -c1-16).air"
+    if ! xcrun -sdk "$sdk" metal -fno-fast-math -c "$f" -o "$air" 2> "$tmp/log"; then
       bad=$((bad + 1))
       echo "$f ($sdk):"
       sed 's/^/  /' "$tmp/log" | head -20
@@ -28,4 +31,14 @@ for f in $(find "$dir" -name '*.metal' | sort); do
   done
 done
 echo "metal: $((2 * n - bad)) of $((2 * n)) compiled ($n files, macOS and iOS) in $(($(date +%s) - start)) s"
+# one library each: a name defined twice with two texts fails here ("multiple symbols")
+for sdk in macosx iphoneos; do
+  if ! xcrun -sdk "$sdk" metallib "$tmp"/$sdk-*.air -o "$tmp/$sdk.metallib" 2> "$tmp/log"; then
+    bad=$((bad + 1))
+    echo "metallib ($sdk):"
+    sed 's/^/  /' "$tmp/log" | head -20
+  else
+    echo "metallib ($sdk): $(ls "$tmp"/$sdk-*.air | wc -l | tr -d ' ') distinct texts linked into one library"
+  fi
+done
 [ "$bad" -eq 0 ]

@@ -7,7 +7,9 @@
 //!                         diagnostics, how many modules check and programs link
 //!   bulg emit [--dialect es300|glsl330|msl] --out DIR FILE...
 //!                         check the files, and write each linked program's stages as
-//!                         DIR/NAME.vert and DIR/NAME.frag
+//!                         DIR/NAME.vert and DIR/NAME.frag; MSL: each function once, as
+//!                         DIR/ENTRY.metal (the programs that share a stage share its
+//!                         file: the directory links into one library as it is)
 //!   bulg gen --root DIR [--dialect D]... [--meta-schema FILE] --out FILE [--depfile FILE]
 //!                         the shader tree under DIR (every .bulg file, named by its
 //!                         path in DIR) as one Zig source: texts and reflection
@@ -198,6 +200,8 @@ fn emit(gpa: std.mem.Allocator, io: std.Io, raw: []const [:0]const u8, out: *std
     defer d.close(io);
     var written: usize = 0;
     var programs: usize = 0;
+    // MSL: the entry points written so far (a name is one text: `emit.entryName`)
+    var entries: std.StringHashMapUnmanaged(void) = .empty;
     for (s.programs) |*p| {
         if (p.is_template) continue;
         programs += 1;
@@ -212,7 +216,11 @@ fn emit(gpa: std.mem.Allocator, io: std.Io, raw: []const [:0]const u8, out: *std
                 else => |y| return y,
             };
             defer e.deinit(gpa);
-            const name = try std.fmt.allocPrint(s.arena(), "{s}.{s}", .{ p.name, dialect.extension(stage) });
+            const name = if (dialect == .msl) blk: {
+                const entry = try bulg.emit.entryName(&s, p, stage, s.arena());
+                if ((try entries.getOrPut(s.arena(), entry)).found_existing) continue;
+                break :blk try std.fmt.allocPrint(s.arena(), "{s}.metal", .{entry});
+            } else try std.fmt.allocPrint(s.arena(), "{s}.{s}", .{ p.name, dialect.extension(stage) });
             try d.writeFile(io, .{ .sub_path = name, .data = e.text });
         } else true;
         if (ok) written += 1;
@@ -267,11 +275,15 @@ fn gen(gpa: std.mem.Allocator, io: std.Io, raw: []const [:0]const u8, err: *std.
         try err.print("bulg gen: {d} errors in {s}\n", .{ s.errorCount(), root.? });
         return 1;
     }
-    const text = bulg.zig_gen.generate(&s, .{ .dialects = dialects.items }, gpa) catch |e| switch (e) {
+    var why: []const u8 = "";
+    const text = bulg.zig_gen.generate(&s, .{ .dialects = dialects.items, .why = &why }, gpa) catch |e| switch (e) {
         error.NotChecked => unreachable, // no errors
         error.OutOfMemory => return error.OutOfMemory,
         error.Unsupported => {
-            try err.print("bulg gen: a program the dialects asked for cannot say (bulg emit names it)\n", .{});
+            if (why.len > 0) {
+                try err.print("bulg gen: {s}\n", .{why});
+                gpa.free(why);
+            } else try err.print("bulg gen: a program the dialects asked for cannot say (bulg emit names it)\n", .{});
             return 1;
         },
     };

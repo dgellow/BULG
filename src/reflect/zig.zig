@@ -16,6 +16,8 @@ pub const Error = error{ OutOfMemory, NotChecked, Unsupported };
 pub const Options = struct {
     /// the dialects whose texts are in the file (each program gets a field per dialect)
     dialects: []const emit.Dialect = &.{ .es300, .glsl330 },
+    /// on `error.Unsupported`: what could not be said
+    why: ?*[]const u8 = null,
 };
 
 /// The Zig source for every program of the session that checks (all must: a program
@@ -26,7 +28,13 @@ pub fn generate(s: *const Session, options: Options, out: std.mem.Allocator) Err
     const a = arena_state.allocator();
     var g: Gen = .{ .s = s, .a = a, .text = .init(out), .options = options };
     errdefer g.text.deinit();
-    try g.run();
+    g.run() catch |e| {
+        // (the reason outlives the arena: it is in `out`'s memory, or static)
+        if (e == error.Unsupported) if (options.why) |p| {
+            p.* = out.dupe(u8, g.why) catch "";
+        };
+        return e;
+    };
     return g.text.toOwnedSlice();
 }
 
@@ -37,6 +45,10 @@ const Gen = struct {
     options: Options,
     /// the blocks written so far, by their module and name
     blocks: std.ArrayList(struct { []const u8, []const u8 }) = .empty,
+    /// each MSL entry point named so far, the program it was first named in, and its text:
+    /// a name is one function, so one text (`emit.entryName`)
+    entries: std.StringHashMapUnmanaged(struct { program: []const u8, hash: u64 }) = .empty,
+    why: []const u8 = "",
 
     fn w(g: *Gen) *std.Io.Writer {
         return &g.text.writer;
@@ -196,6 +208,7 @@ const Gen = struct {
             try g.print("    pub const {s}: Texts = .init(.{{\n", .{@tagName(stage)});
             for (g.options.dialects) |d| {
                 var e = try emit.emit(g.s, p, stage, d, g.a);
+                if (d == .msl) try g.oneTextPerEntry(p, stage, e.text);
                 try g.print("        .{t} =\n", .{d});
                 var it = std.mem.splitScalar(u8, e.text, '\n');
                 while (it.next()) |line| {
@@ -224,6 +237,9 @@ const Gen = struct {
         try g.put("    pub const info: Info = .{\n");
         try g.print("        .name = \"{s}\",\n", .{p.name});
         try g.put("        .vertex = vertex,\n        .fragment = fragment,\n");
+        if (std.mem.indexOfScalar(emit.Dialect, g.options.dialects, .msl) != null) {
+            try g.print("        .msl_entry = .{{ .vertex = \"{s}\", .fragment = \"{s}\" }},\n", .{ try emit.entryName(g.s, p, .vertex, g.a), try emit.entryName(g.s, p, .fragment, g.a) });
+        }
         try g.put("        .blocks = &.{");
         for (r.blocks, 0..) |b, i| try g.print("{s}\"{s}\"", .{ if (i == 0) "" else ", ", b.name });
         try g.put("},\n        .samplers = &.{");
@@ -266,12 +282,30 @@ const Gen = struct {
         try g.put("},\n    };\n};\n");
     }
 
+    /// Two programs whose stages have one entry point's name must have one text for it (a
+    /// library holds one function of a name). Names are made of what the text is made of,
+    /// so that this holds, but for two modules whose names spell one (`a/b` and `a_b`):
+    /// refused here.
+    fn oneTextPerEntry(g: *Gen, p: *const Ir.Program, stage: Ir.Stage, text: []const u8) Error!void {
+        const name = try emit.entryName(g.s, p, stage, g.a);
+        // (the text is freed once written: its hash is kept)
+        const hash = std.hash.Wyhash.hash(0, text);
+        const got = try g.entries.getOrPut(g.a, name);
+        if (!got.found_existing) {
+            got.value_ptr.* = .{ .program = p.name, .hash = hash };
+            return;
+        }
+        if (got.value_ptr.hash == hash) return;
+        g.why = try std.fmt.allocPrint(g.a, "the MSL entry point {s} of program {s} has another text in program {s}: two modules make one name (`/` is `_` in it); rename one", .{ name, p.name, got.value_ptr.program });
+        return error.Unsupported;
+    }
+
     /// What a Metal host binds for each stage (`emit.metalStage`).
     fn metal(g: *Gen, p: *const Ir.Program) Error!void {
         try g.put("    /// what the MSL texts bind: buffers, textures, attributes\n    pub const metal = struct {\n");
         for ([_]Ir.Stage{ .vertex, .fragment }) |stage| {
             const m = try emit.metalStage(g.s, p, stage, g.a);
-            try g.print("        pub const {s}: MetalStage = .{{\n            .blocks = &.{{", .{@tagName(stage)});
+            try g.print("        pub const {s}: MetalStage = .{{\n            .entry = \"{s}\",\n            .blocks = &.{{", .{ @tagName(stage), m.entry });
             for (m.blocks, 0..) |b, i| try g.print("{s}\"{s}\"", .{ if (i == 0) "" else ", ", b });
             try g.put("},\n            .params = &.{\n");
             for (m.params) |f| try g.print("                .{{ .name = \"{s}\", .type = .{s}, .len = {d}, .offset = {d}, .stride = {d} }},\n", .{ f.name, @tagName(f.type), f.len, f.offset, f.stride });
@@ -363,6 +397,9 @@ const prelude =
     \\/// What an MSL stage binds: the blocks at buffer 0, 1, ..., then `bulg_Params` (if
     \\/// `params_size` > 0); the samplers at texture and sampler 0, 1, ...; the attributes.
     \\pub const MetalStage = struct {
+    \\    /// the entry point's name: `<module>_vert` for a stage every program that uses it
+    \\    /// has as one text, `<program>_vert` for one its program changes (`_frag` likewise)
+    \\    entry: []const u8,
     \\    blocks: []const []const u8,
     \\    params: []const MetalField,
     \\    params_size: u32,
@@ -375,6 +412,9 @@ const prelude =
     \\    name: []const u8,
     \\    vertex: Texts,
     \\    fragment: Texts,
+    \\    /// the MSL texts' entry points (empty without them): one name is one function, which
+    \\    /// the programs that share a stage share (`metal.vertex.entry`, ...)
+    \\    msl_entry: struct { vertex: []const u8 = "", fragment: []const u8 = "" } = .{},
     \\    /// the uniform blocks it uses (in `blocks`)
     \\    blocks: []const []const u8,
     \\    /// its samplers, in slot order

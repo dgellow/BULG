@@ -91,7 +91,23 @@ The body is the GLSL text with Metal's spellings. Every rule above holds.
   - Members are read through `bulg_<Block>->`, and `bulg_Params`'s through
     `bulg_params->`: a struct with the same std140 offsets as GL's block, so one buffer
     of bytes serves both stages and both backends.
-- **The entry point is `bulg_main`.**
+- **The entry point is named for what its text is made of** (`emit.entryName`; `entry`
+  in a program's `metal` table, `msl_entry` in its `Info`), so that a whole tree links
+  into one library. A stage's text is its modules and what its program gives it
+  (`reach.Inputs`): the values of the spec constants the stage reads after
+  specialisation (in conditions it folds, and as values), the program's loose uniforms
+  when the stage reads any (`bulg_Params` is the program's, both stages'), and the
+  functions that fill its externs.
+  - Given nothing a program can change (no spec value but its default, no loose
+    uniforms, no externs), a stage is one text in every program that uses it: it is
+    named after its module, `<module>_vert` or `<module>_frag` (`/` and anything else
+    not a letter or a digit as `_`).
+  - Else after its module and its inputs, `<module>_vert_<12 hex digits>` (a hash of the
+    inputs by name: a module added elsewhere changes no name). Programs that give a stage
+    the same inputs share it too.
+  - Programs that share a name share one function: compiled once, linked once (`bulg emit
+    --dialect msl` writes each once, as `ENTRY.metal`). `bulg gen` refuses one name with
+    two texts, which only two modules whose names spell one (`a/b`, `a_b`) can make.
   - Buffers: the blocks from 0 in the order of the text, then `bulg_Params`.
   - Textures and samplers: from 0 in the order of the text.
   - Vertex attributes: their location.
