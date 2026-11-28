@@ -267,11 +267,15 @@ fn gen(gpa: std.mem.Allocator, io: std.Io, raw: []const [:0]const u8, err: *std.
         try err.print("bulg gen: {d} errors in {s}\n", .{ s.errorCount(), root.? });
         return 1;
     }
-    const text = bulg.zig_gen.generate(&s, .{ .dialects = dialects.items }, gpa) catch |e| switch (e) {
+    var why: []const u8 = "";
+    const text = bulg.zig_gen.generate(&s, .{ .dialects = dialects.items, .why = &why }, gpa) catch |e| switch (e) {
         error.NotChecked => unreachable, // no errors
         error.OutOfMemory => return error.OutOfMemory,
         error.Unsupported => {
-            try err.print("bulg gen: a program the dialects asked for cannot say (bulg emit names it)\n", .{});
+            if (why.len > 0) {
+                try err.print("bulg gen: {s}\n", .{why});
+                gpa.free(why);
+            } else try err.print("bulg gen: a program the dialects asked for cannot say (bulg emit names it)\n", .{});
             return 1;
         },
     };

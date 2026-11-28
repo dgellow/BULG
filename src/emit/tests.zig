@@ -320,3 +320,121 @@ test "loose uniforms are one std140 block, the same in both stages" {
     try testing.expectEqual(@as(u32, 28), pb.members[2].offset);
     try testing.expectEqual(@as(u32, 32), pb.size);
 }
+
+test "MSL entry points: a stage every program has as one text is named after its module, one a program changes after the program" {
+    var s = try session(&(world ++ [_]File{
+        .{
+            "tinted.bulg",
+            \\import "frame";
+            \\uniform float uTint;
+            \\out vec2 vUv;
+            \\void main(){ vUv = vec2(uTint); gl_Position = vec4(0.,0.,0.,1.); }
+            \\vec3 scene(vec2 p) { return vec3(p, uTime); }
+            \\program tinted : world { vertex "tinted"; }
+        },
+    }));
+    defer s.deinit();
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const name = struct {
+        fn of(ss: *const Session, p: []const u8, st: @import("../ir/Ir.zig").Stage, al: std.mem.Allocator) ![]const u8 {
+            return emit.entryName(ss, ss.findProgram(p).?, st, al);
+        }
+    }.of;
+    // the full-screen vertex stage: the same in reef and plain, so one function
+    try testing.expectEqualStrings("fullscreen_vert", try name(&s, "reef", .vertex, a));
+    try testing.expectEqualStrings("fullscreen_vert", try name(&s, "plain", .vertex, a));
+    var rv = try emit.emit(&s, s.findProgram("reef").?, .vertex, .msl, testing.allocator);
+    defer rv.deinit(testing.allocator);
+    var pv = try emit.emit(&s, s.findProgram("plain").?, .vertex, .msl, testing.allocator);
+    defer pv.deinit(testing.allocator);
+    try testing.expectEqualStrings(rv.text, pv.text);
+    try testing.expect(std.mem.indexOf(u8, rv.text, "[[vertex]] bulg_VertexOut fullscreen_vert(") != null);
+    // a fragment the program fills (`scene`) and specialises: the program's
+    try testing.expectEqualStrings("reef_frag", try name(&s, "reef", .fragment, a));
+    try testing.expectEqualStrings("plain_frag", try name(&s, "plain", .fragment, a));
+    // a vertex stage that reads the program's loose uniforms (its bulg_Params): the program's
+    try testing.expectEqualStrings("tinted_vert", try name(&s, "tinted", .vertex, a));
+    // what a host looks up is the same name
+    try testing.expectEqualStrings("fullscreen_vert", (try emit.metalStage(&s, s.findProgram("plain").?, .vertex, a)).entry);
+    // GLSL keeps `main`
+    var g = try emit.emit(&s, s.findProgram("reef").?, .vertex, .es300, testing.allocator);
+    defer g.deinit(testing.allocator);
+    try testing.expect(std.mem.indexOf(u8, g.text, "void main()") != null);
+}
+
+test "MSL entry points: a name is one text across the tree, or the generated Zig is refused" {
+    // program `fullscreen` changes its vertex stage (a loose uniform), so it is
+    // `fullscreen_vert`, as the shared module's: two texts of one name
+    var s = try session(&(world ++ [_]File{
+        .{
+            "clash.bulg",
+            \\uniform float uK;
+            \\out vec2 vUv;
+            \\void main(){ vUv = vec2(uK); gl_Position = vec4(0.,0.,0.,1.); }
+            \\program fullscreen { vertex "clash"; fragment "clashf"; }
+        },
+        .{ "clashf.bulg", "in vec2 vUv;\nout vec4 o;\nvoid main(){ o = vec4(vUv, 0., 1.); }\n" },
+    }));
+    defer s.deinit();
+    var why: []const u8 = "";
+    const zig = @import("../reflect/zig.zig");
+    try testing.expectError(error.Unsupported, zig.generate(&s, .{ .dialects = &.{.msl}, .why = &why }, testing.allocator));
+    defer testing.allocator.free(why);
+    try testing.expect(std.mem.indexOf(u8, why, "fullscreen_vert") != null);
+}
+
+test "MSL entry points in the generated Zig: each program's, and each stage's in its metal table" {
+    var s = try session(&world);
+    defer s.deinit();
+    const zig = @import("../reflect/zig.zig");
+    const text = try zig.generate(&s, .{ .dialects = &.{ .es300, .msl } }, testing.allocator);
+    defer testing.allocator.free(text);
+    const src = try testing.allocator.dupeSentinel(u8, text, 0);
+    defer testing.allocator.free(src);
+    var tree = try std.zig.Ast.parse(testing.allocator, src, .{});
+    defer tree.deinit(testing.allocator);
+    try testing.expectEqual(@as(usize, 0), tree.errors.len);
+    try testing.expect(std.mem.indexOf(u8, text, ".msl_entry = .{ .vertex = \"fullscreen_vert\", .fragment = \"reef_frag\" },") != null);
+    try testing.expect(std.mem.indexOf(u8, text, ".entry = \"plain_frag\",") != null);
+}
+
+test "MSL entry points: a spec value names a stage after its program only where it changes the stage's text" {
+    var s = try session(&.{
+        .{
+            "wave.bulg",
+            \\spec float AMP = 0.;
+            \\out vec2 vUv;
+            \\void main(){ vUv = vec2(AMP); gl_Position = vec4(0.,0.,0.,1.); }
+        },
+        .{
+            "shade.bulg",
+            \\spec bool LOUD = false;
+            \\in vec2 vUv;
+            \\out vec4 o;
+            \\void main(){ o = LOUD ? vec4(1.) : vec4(vUv, 0., 1.); }
+            \\program template t { vertex "wave"; fragment "shade"; }
+            \\program quiet : t;
+            \\program loud : t { spec LOUD = true; }
+            \\program moved : t { spec AMP = 2.; }
+        },
+    });
+    defer s.deinit();
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const n = struct {
+        fn of(ss: *const Session, p: []const u8, st: @import("../ir/Ir.zig").Stage, al: std.mem.Allocator) ![]const u8 {
+            return emit.entryName(ss, ss.findProgram(p).?, st, al);
+        }
+    }.of;
+    // LOUD is the fragment's: the vertex stage is still the module's
+    try testing.expectEqualStrings("wave_vert", try n(&s, "quiet", .vertex, a));
+    try testing.expectEqualStrings("wave_vert", try n(&s, "loud", .vertex, a));
+    try testing.expectEqualStrings("shade_frag", try n(&s, "quiet", .fragment, a));
+    try testing.expectEqualStrings("loud_frag", try n(&s, "loud", .fragment, a));
+    // AMP changes the vertex stage's text
+    try testing.expectEqualStrings("moved_vert", try n(&s, "moved", .vertex, a));
+    try testing.expectEqualStrings("shade_frag", try n(&s, "moved", .fragment, a));
+}

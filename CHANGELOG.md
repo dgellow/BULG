@@ -92,5 +92,11 @@ Language for Graphics, and its files are `.bulg`.
   - literals as written, minimal parentheses;
   - clashing names renamed;
   - a line map, and `mapLog` for drivers' logs.
+- MSL (`emit` with `.msl`, `metalStage` for what a host binds), as `docs/targets.md`
+  specifies. Entry points are named so that a whole tree links into one library:
+  `<module>_vert`/`_frag` for a stage every program that uses it has as one text (one
+  function, compiled once), `<program>_vert`/`_frag` for one its program changes
+  (`entryName`; `entry` in the generated `metal` tables). `bulg gen` refuses two texts
+  of one name. `tests/metal_compile.sh` links the golden texts into one library.
 - Golden texts (`tests/golden`, `zig build update-golden`).
 - `zig build check-gpu` links the golden ES 3.00 texts in Chromium's WebGL 2.

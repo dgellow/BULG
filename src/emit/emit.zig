@@ -91,6 +91,42 @@ pub const Error = error{
     Unsupported,
 };
 
+/// The name of a stage's entry point in MSL (GLSL's is `main`). A stage that is the same
+/// text in every program that uses it is named after its module, `<module>_vert` or
+/// `<module>_frag` (`/` and anything else not a letter or a digit as `_`): the programs
+/// that share it share one function, compiled once, one in a library. A stage the program
+/// changes is named after the program, `<program>_vert` or `<program>_frag`. A program
+/// changes a stage when the values it gives spec constants change the stage's text, when
+/// the stage reads the program's loose uniforms (their `bulg_Params` is the program's,
+/// both stages'), or when the program fills one of the stage's `extern`s.
+pub fn entryName(s: *const Session, prog: *const Ir.Program, stage: Ir.Stage, a: std.mem.Allocator) Error![]const u8 {
+    const info = (if (stage == .vertex) prog.vertex else prog.fragment) orelse return error.NotChecked;
+    const suffix = if (stage == .vertex) "_vert" else "_frag";
+    const shared = !(try stageDependsOnProgram(s, prog, info, stage, a));
+    const base = if (shared) s.modules[info.entry].name else prog.name;
+    const n = try a.alloc(u8, base.len + suffix.len);
+    for (base, 0..) |c, i| n[i] = if (std.ascii.isAlphanumeric(c)) c else '_';
+    @memcpy(n[base.len..], suffix);
+    return n;
+}
+
+fn stageDependsOnProgram(s: *const Session, prog: *const Ir.Program, info: Ir.StageInfo, stage: Ir.Stage, a: std.mem.Allocator) Error!bool {
+    if (info.externs.len > 0) return true;
+    // the program's loose uniforms, read by this stage
+    const m = try metalBindings(s, prog, stage, a);
+    if (m.params_size > 0) return true;
+    if (prog.specs.len == 0) return false;
+    // its spec values: the stage as the program has it, and as with none given (what
+    // every program that gives none has)
+    var none = prog.*;
+    none.specs = &.{};
+    var with = try emitNamed(s, prog, stage, .msl, a, null, "bulg_entry");
+    defer with.deinit(a);
+    var without = try emitNamed(s, &none, stage, .msl, a, null, "bulg_entry");
+    defer without.deinit(a);
+    return !std.mem.eql(u8, with.text, without.text);
+}
+
 /// The text of `stage` of `prog`, in `out`'s memory. The program must have linked, with
 /// no error in the stage's modules (`error.NotChecked` otherwise).
 pub fn emit(s: *const Session, prog: *const Ir.Program, stage: Ir.Stage, dialect: Dialect, out: std.mem.Allocator) Error!Emitted {
@@ -99,6 +135,13 @@ pub fn emit(s: *const Session, prog: *const Ir.Program, stage: Ir.Stage, dialect
 
 /// `emit`, and on `error.Unsupported` what it was, in `why`.
 pub fn emitWhy(s: *const Session, prog: *const Ir.Program, stage: Ir.Stage, dialect: Dialect, out: std.mem.Allocator, why: ?*[]const u8) Error!Emitted {
+    var names: std.heap.ArenaAllocator = .init(out);
+    defer names.deinit();
+    const entry = if (dialect == .msl) try entryName(s, prog, stage, names.allocator()) else "main";
+    return emitNamed(s, prog, stage, dialect, out, why, entry);
+}
+
+fn emitNamed(s: *const Session, prog: *const Ir.Program, stage: Ir.Stage, dialect: Dialect, out: std.mem.Allocator, why: ?*[]const u8, entry: []const u8) Error!Emitted {
     const info = (if (stage == .vertex) prog.vertex else prog.fragment) orelse return error.NotChecked;
     if (!s.stageChecked(prog, info)) return error.NotChecked;
     var arena_state: std.heap.ArenaAllocator = .init(out);
@@ -114,6 +157,7 @@ pub fn emitWhy(s: *const Session, prog: *const Ir.Program, stage: Ir.Stage, dial
         .dialect = dialect,
         .stage = stage,
         .prog = prog,
+        .entry = entry,
     };
     errdefer e.text.deinit();
     e.run() catch |err| {
@@ -130,6 +174,8 @@ pub fn emitWhy(s: *const Session, prog: *const Ir.Program, stage: Ir.Stage, dial
 /// What a Metal host binds for one stage of a program's MSL text. Names are the
 /// source's (what a host knows its uniforms by); indices are the text's.
 pub const MetalStage = struct {
+    /// the entry point's name (`entryName`): the function a host looks up
+    entry: []const u8 = "",
     /// the uniform blocks, at buffer 0, 1, ...
     blocks: []const []const u8,
     /// the loose uniforms in `bulg_Params`, at buffer `blocks.len` (when there are any)
@@ -154,8 +200,14 @@ pub const MetalField = struct {
 
 pub const MetalAttribute = struct { name: []const u8, type: Type, index: u32 };
 
-/// The bindings of `stage` of `prog` in MSL, in `a`'s memory.
+/// The bindings of `stage` of `prog` in MSL, and its entry point's name, in `a`'s memory.
 pub fn metalStage(s: *const Session, prog: *const Ir.Program, stage: Ir.Stage, a: std.mem.Allocator) Error!MetalStage {
+    var m = try metalBindings(s, prog, stage, a);
+    m.entry = try entryName(s, prog, stage, a);
+    return m;
+}
+
+fn metalBindings(s: *const Session, prog: *const Ir.Program, stage: Ir.Stage, a: std.mem.Allocator) Error!MetalStage {
     const info = (if (stage == .vertex) prog.vertex else prog.fragment) orelse return error.NotChecked;
     if (!s.stageChecked(prog, info)) return error.NotChecked;
     var e: Emitter = .{
@@ -267,6 +319,8 @@ const Emitter = struct {
     loose_done: bool = false,
     /// what `error.Unsupported` was about
     why: []const u8 = "",
+    /// MSL: the entry point's name (`entryName`)
+    entry: []const u8 = "main",
     /// MSL: the pieces of the prelude the text uses
     helpers: std.EnumSet(msl.Helper) = .empty,
 
@@ -1257,7 +1311,7 @@ const Emitter = struct {
         try e.nl();
     }
 
-    /// The entry point: `bulg_main`, with the stage's inputs, outputs and resources.
+    /// The entry point (`entryName`), with the stage's inputs, outputs and resources.
     /// Buffers: the blocks from 0 in the order of the text, then the parameter struct.
     /// Textures and samplers: from 0 in the order of the text. Vertex attributes: their
     /// location (or their place among the inputs). Varyings match by name.
@@ -1304,7 +1358,7 @@ const Emitter = struct {
             try e.nl();
         }
         // the signature, one argument to a line
-        try e.print("[[{s}]] {s} bulg_main(", .{ if (vertex) "vertex" else "fragment", if (has_out) out_name else "void" });
+        try e.print("[[{s}]] {s} {s}(", .{ if (vertex) "vertex" else "fragment", if (has_out) out_name else "void", e.entry });
         var first = true;
         const Arg = struct {
             fn sep(em: *Emitter, f: *bool) Error!void {

@@ -61,7 +61,7 @@ struct bulg_FragmentIn {
 struct bulg_FragmentOut {
   float4 color [[color(0)]];
 };
-[[fragment]] bulg_FragmentOut bulg_main(
+[[fragment]] bulg_FragmentOut features_frag(
     bulg_FragmentIn bulg_in [[stage_in]],
     constant bulg_Params& bulg_params_buffer [[buffer(0)]],
     texture2d<float> bulg_uPrev_texture [[texture(0)]],
