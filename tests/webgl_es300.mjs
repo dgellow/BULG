@@ -1,14 +1,28 @@
 // Compiles and links every GLSL ES 3.00 program under a directory (NAME.vert and NAME.frag,
 // as `bulg emit --dialect es300` writes them; files of other dialects are left alone) in
 // Chromium's WebGL 2, which checks them through ANGLE. Prints each failure with the
-// driver's log; exits 1 on any. Needs node and Playwright (with its Chromium).
+// driver's log; exits 1 on any. Needs node and Playwright (with its Chromium), installed
+// locally, on NODE_PATH, or globally (npm install -g playwright).
 //   node tests/webgl_es300.mjs DIR
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
+import { execFileSync } from 'node:child_process';
 
-// require() so a globally installed Playwright is found as well as a local one
-const { chromium } = createRequire(import.meta.url)('playwright');
+// Playwright from here up (node_modules), NODE_PATH, or npm's global modules: Node does not
+// look in the last by itself, and `npm install -g playwright` puts it there
+function playwright() {
+  try {
+    return createRequire(import.meta.url)('playwright');
+  } catch {}
+  try {
+    const root = execFileSync('npm', ['root', '-g'], { encoding: 'utf8' }).trim();
+    return createRequire(join(root, 'noop.js'))('playwright');
+  } catch {}
+  console.error('webgl_es300: no Playwright (npm install -g playwright && npx playwright install chromium)');
+  process.exit(2);
+}
+const { chromium } = playwright();
 
 const files = [];
 const walk = (d) => {
