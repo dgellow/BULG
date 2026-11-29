@@ -1,6 +1,9 @@
 //! The golden texts: each directory of tests/golden is one session's modules; every
 //! program they declare is emitted in every dialect, and each text must be the one in
-//! that directory's `expected/` (`zig build update-golden` writes them instead).
+//! that directory's `expected/` (`zig build update-golden` writes them instead). So must
+//! the MSL entry points' names, in `expected/entries.txt` (a line a program: its name, its
+//! vertex stage's entry point, its fragment stage's), and one name must be one text across
+//! the directory: what a library needs (`emit.entryName`).
 //!   golden ROOT [--update]
 
 const std = @import("std");
@@ -51,8 +54,25 @@ pub fn main(init: std.process.Init) !u8 {
         dir.createDirPath(io, "expected") catch {};
         var expected = try dir.openDir(io, "expected", .{});
         defer expected.close(io);
+        var entries: std.ArrayList(u8) = .empty;
+        // each entry point's name, the program first named with it, and its text
+        var named: std.StringHashMapUnmanaged(struct { program: []const u8, text: []const u8 }) = .empty;
         for (s.programs) |*p| {
             if (p.is_template) continue;
+            try entries.print(arena, "{s}", .{p.name});
+            for ([_]bulg.Ir.Stage{ .vertex, .fragment }) |stage| {
+                const entry = try bulg.emit.entryName(&s, p, stage, arena);
+                try entries.print(arena, " {s}", .{entry});
+                const e = try bulg.emit.emit(&s, p, stage, .msl, arena);
+                const got = try named.getOrPut(arena, entry);
+                if (!got.found_existing) {
+                    got.value_ptr.* = .{ .program = p.name, .text = e.text };
+                } else if (!std.mem.eql(u8, got.value_ptr.text, e.text)) {
+                    try err.print("golden: {s}: the entry point {s} has one text in {s} and another in {s}\n", .{ name, entry, got.value_ptr.program, p.name });
+                    differ += 1;
+                }
+            }
+            try entries.append(arena, '\n');
             for ([_]bulg.emit.Dialect{ .es300, .glsl330, .msl }) |dialect| for ([_]bulg.Ir.Stage{ .vertex, .fragment }) |stage| {
                 var e = try bulg.emit.emit(&s, p, stage, dialect, gpa);
                 defer e.deinit(gpa);
@@ -73,6 +93,17 @@ pub fn main(init: std.process.Init) !u8 {
                     differ += 1;
                 }
             };
+        }
+        texts += 1;
+        if (update) {
+            try expected.writeFile(io, .{ .sub_path = "entries.txt", .data = entries.items });
+        } else {
+            const want = expected.readFileAlloc(io, "entries.txt", gpa, .limited(1 << 20)) catch "";
+            defer if (want.len > 0) gpa.free(want);
+            if (!std.mem.eql(u8, want, entries.items)) {
+                try err.print("golden: {s}/expected/entries.txt differs from the names now:\n{s}\n", .{ name, entries.items });
+                differ += 1;
+            }
         }
     }
     if (update) {

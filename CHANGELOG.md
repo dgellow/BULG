@@ -101,5 +101,9 @@ Language for Graphics, and its files are `.bulg`.
   `entry` and `msl_entry` in the generated Zig). `bulg emit --dialect msl` writes each
   function once. `bulg gen` refuses one name with two texts. `tests/metal_compile.sh`
   links the golden texts into one library.
-- Golden texts (`tests/golden`, `zig build update-golden`).
+- Golden texts (`tests/golden`, `zig build update-golden`), and each directory's MSL entry
+  points' names (`expected/entries.txt`), one text a name. `tests/golden/tree` is shaped
+  like a host's tree (one stage most programs share, each way a program changes a stage);
+  `tests/metal_tree.sh`, in the macOS job, emits it as `bulg emit` writes it and links the
+  directory, as it is, into one library for macOS and iOS.
 - `zig build check-gpu` links the golden ES 3.00 texts in Chromium's WebGL 2.

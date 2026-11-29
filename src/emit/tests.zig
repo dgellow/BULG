@@ -458,3 +458,17 @@ test "MSL entry points in the generated Zig: each program's, and each stage's in
     try testing.expect(std.mem.indexOf(u8, text, ".msl_entry = .{ .vertex = \"fullscreen_vert\", .fragment = \"world_main_frag_") != null);
     try testing.expect(std.mem.indexOf(u8, text, ".entry = \"fullscreen_vert\",") != null);
 }
+
+test "MSL entry points: a module added elsewhere in the tree changes no name" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var s1 = try session(&world);
+    defer s1.deinit();
+    // the same tree with an unrelated module first: every module's index moves
+    var s2 = try session(&([_]File{.{ "aaa_unrelated.bulg", "spec float Z = 1.;\nuniform float uZ;\nfloat z(){ return Z + uZ; }\n" }} ++ world));
+    defer s2.deinit();
+    for ([_][]const u8{ "reef", "plain" }) |p| for ([_]@import("../ir/Ir.zig").Stage{ .vertex, .fragment }) |st| {
+        try testing.expectEqualStrings(try entryOf(&s1, p, st, a), try entryOf(&s2, p, st, a));
+    };
+}
