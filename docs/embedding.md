@@ -103,12 +103,13 @@ bulg gen --root DIR --out FILE.zig  what addShaderTree runs (with --meta-schema 
                                      when it is given one)
 bulg stats (--root DIR | FILE...) [--json F] [--baseline F [--tolerance PCT]]
                                      what each stage costs with every call inlined
-                                     (bulg.cost): size, size with every constant
-                                     loop unrolled (an upper bound), work and
-                                     texture reads an invocation, loops of no constant
-                                     count. --json writes them (bulg.stats/1);
-                                     --baseline compares with such a file and exits 1
-                                     on a stage grown past the tolerance (10 percent)
+                                     (bulg.cost): size (what compile time follows),
+                                     size with every constant loop unrolled, work
+                                     and texture reads an invocation, loops of no
+                                     constant count. --json writes them
+                                     (bulg.stats/1); --baseline compares with such a
+                                     file and exits 1 on a stage whose size or work
+                                     grew past the tolerance (10 percent)
 bulg set-default --root DIR MODULE NAME VALUE...
 bulg set-default --root DIR --from FILE
                                      write a param's default into its source: the

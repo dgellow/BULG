@@ -1,16 +1,19 @@
-//! What a stage costs once a GPU compiler has inlined every call, as Metal's does: the
-//! size of its code with each call replaced by its callee (`size`: a function called
-//! eight times is compiled eight times), that with every loop of a constant count unrolled
-//! (`unrolled`: as if the compiler unrolled them all, an upper bound, since a compiler
-//! unrolls a short loop and keeps a long one. On Kykeon's covers, whose loops are short,
-//! compile time followed it: before SAM-928 Song Cloth's cover was 141 000 against the
-//! next cover's 84 000, and took 10 s to the others' 1-3 s. A ray march of 200 steps is
-//! counted 200 times here, and compiled once.), the work one
-//! invocation does (`work`: a loop of a constant count run that many times, a branch the
-//! larger of its two), and the textures it reads (`samples`, counted as `work` is). After
-//! specialisation: a condition that folds costs only the branch it takes. The units are
-//! the IR's nodes (an operator, a call, a variable read), not instructions: a measure to
-//! compare a stage with itself over time, and stages with each other.
+//! What a stage costs once a GPU compiler has inlined every call, as Metal's does:
+//!
+//! - `size`: its code with each call replaced by its callee (a function called eight times
+//!   is compiled eight times). Compile time follows it: over Kykeon's 74 programs, each
+//!   pipeline compiled alone by metal-tt (2026-11-29), the back end's time against `size`
+//!   correlates 0.87 (log-log; 0.84 linear) on an M5 and 0.80 on an A14.
+//! - `unrolled`: that with every loop of a constant count unrolled. It does not predict
+//!   compile time (0.64 on the same pipelines; unrolling only loops under a limit is never
+//!   better than `size`, and equal to it below about 500 nodes): it says how large a stage
+//!   would be unrolled.
+//! - `work`: the nodes one invocation runs (a loop of a constant count that many times, a
+//!   branch the larger of its two); `samples`: its texture reads, counted as `work` is.
+//!
+//! After specialisation: a condition that folds costs only the branch it takes. The units
+//! are the IR's nodes (an operator, a call, a variable read), not instructions: a measure
+//! to compare a stage with itself over time, and stages with each other.
 
 const std = @import("std");
 const Session = @import("../Session.zig");
@@ -315,7 +318,7 @@ test "a folded condition costs only the branch taken; an open loop is counted on
 /// A stage's cost, by its program's name.
 pub const Entry = struct { program: []const u8, stage: Ir.Stage, cost: Cost };
 
-/// Every built program's stages (templates are not built), the largest unrolled first.
+/// Every built program's stages (templates are not built), the largest first.
 pub fn tree(s: *const Session, a: std.mem.Allocator) Error![]Entry {
     var out: std.ArrayList(Entry) = .empty;
     for (s.programs) |*p| {
@@ -325,7 +328,7 @@ pub fn tree(s: *const Session, a: std.mem.Allocator) Error![]Entry {
     }
     std.mem.sort(Entry, out.items, {}, struct {
         fn lt(_: void, x: Entry, y: Entry) bool {
-            if (x.cost.unrolled != y.cost.unrolled) return x.cost.unrolled > y.cost.unrolled;
+            if (x.cost.size != y.cost.size) return x.cost.size > y.cost.size;
             const o = std.mem.order(u8, x.program, y.program);
             return if (o != .eq) o == .lt else @backingInt(x.stage) < @backingInt(y.stage);
         }
@@ -342,8 +345,8 @@ pub fn writeJson(entries: []const Entry, w: *std.Io.Writer) std.Io.Writer.Error!
     try w.writeAll("\n]}\n");
 }
 
-/// A stage whose size, unrolled size or work grew past the tolerance since the baseline,
-/// or that the baseline does not have.
+/// A stage whose size or work grew past the tolerance since the baseline, or that the
+/// baseline does not have.
 pub const Change = struct {
     program: []const u8,
     stage: Ir.Stage,
@@ -362,8 +365,8 @@ pub const Comparison = struct {
 };
 
 /// `entries` against a baseline written by `writeJson`: what grew by more than
-/// `tolerance` (0.1: a tenth) in size, unrolled size or work. Error.BadBaseline: it is
-/// not one.
+/// `tolerance` (0.1: a tenth) in size (compile time) or work (time drawing). `unrolled`
+/// is not held: it does not say what compiling costs. Error.BadBaseline: it is not one.
 pub fn compare(entries: []const Entry, baseline_json: []const u8, tolerance: f64, a: std.mem.Allocator) (Error || error{BadBaseline})!Comparison {
     const Base = struct {
         format: []const u8,
@@ -387,9 +390,9 @@ pub fn compare(entries: []const Entry, baseline_json: []const u8, tolerance: f64
                 return @as(f64, @floatFromInt(now)) > @as(f64, @floatFromInt(then)) * (1 + tol);
             }
         }.f;
-        if (over(e.cost.size, was.size, tolerance) or over(e.cost.unrolled, was.unrolled, tolerance) or over(e.cost.work, was.work, tolerance)) {
+        if (over(e.cost.size, was.size, tolerance) or over(e.cost.work, was.work, tolerance)) {
             try grew.append(a, .{ .program = e.program, .stage = e.stage, .was = was, .now = e.cost });
-        } else if (over(was.size, e.cost.size, tolerance) or over(was.unrolled, e.cost.unrolled, tolerance) or over(was.work, e.cost.work, tolerance)) shrank += 1;
+        } else if (over(was.size, e.cost.size, tolerance) or over(was.work, e.cost.work, tolerance)) shrank += 1;
     }
     return .{ .grew = grew.items, .new = new.items, .shrank = shrank };
 }
