@@ -1,8 +1,11 @@
 //! What a stage costs once a GPU compiler has inlined every call, as Metal's does: the
 //! size of its code with each call replaced by its callee (`size`: a function called
-//! eight times is compiled eight times), that with each loop of a constant count unrolled
-//! (`unrolled`, which compile time follows: before SAM-928 Song Cloth's cover was 141 000
-//! against the next cover's 84 000, and took 10 s to the others' 1-3 s), the work one
+//! eight times is compiled eight times), that with every loop of a constant count unrolled
+//! (`unrolled`: as if the compiler unrolled them all, an upper bound, since a compiler
+//! unrolls a short loop and keeps a long one. On Kykeon's covers, whose loops are short,
+//! compile time followed it: before SAM-928 Song Cloth's cover was 141 000 against the
+//! next cover's 84 000, and took 10 s to the others' 1-3 s. A ray march of 200 steps is
+//! counted 200 times here, and compiled once.), the work one
 //! invocation does (`work`: a loop of a constant count run that many times, a branch the
 //! larger of its two), and the textures it reads (`samples`, counted as `work` is). After
 //! specialisation: a condition that folds costs only the branch it takes. The units are

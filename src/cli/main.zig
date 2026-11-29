@@ -47,10 +47,10 @@ const commands = [_]Command{
     .{ .name = "stats", .synopsis = "bulg stats [--meta-schema FILE] [--json FILE] [--baseline FILE] [--tolerance PCT] (--root DIR | FILE...)", .text =
     \\what each built program's stages cost once every call is inlined, as Metal's
     \\compiler does (bulg.cost), the largest unrolled first: `size` (the code's nodes),
-    \\`unrolled` (that with loops of a constant count unrolled: compile time follows
-    \\it), `work` (one invocation's, a branch the larger side), `samples` (texture
-    \\reads, counted as work is) and `open` (loops whose count is not a constant,
-    \\counted once)
+    \\`unrolled` (that with every loop of a constant count unrolled: an upper bound,
+    \\a compiler unrolls only short loops), `work` (one invocation's, a branch the
+    \\larger side), `samples` (texture reads, counted as work is) and `open` (loops
+    \\whose count is not a constant, counted once)
     \\  --json FILE       also write them as JSON (bulg.stats/1)
     \\  --baseline FILE   compare with a --json written before: exit 1 if a stage's size,
     \\                    unrolled size or work grew by more than --tolerance (10 by
