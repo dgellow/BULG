@@ -1,0 +1,3 @@
+import "frame";
+vec3 scene(vec2 p){ return vec3(sin(p.x*3.+uTime),p.y,.2); }
+program dune : world;

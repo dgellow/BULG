@@ -1,0 +1,13 @@
+// A world: the fragment fills an extern from the program's own module (each world its
+// scene), and a spec only the fragment reads; the vertex stage stays the shared one.
+import "frame";
+spec bool FADE = false;
+extern vec3 scene(vec2 p);
+in vec2 vUv;
+out vec4 fragColor;
+void main(){
+  vec3 c=scene(vUv*uRes/uRes.y);
+  if(FADE){ c*=.5; }
+  fragColor=vec4(c,1.);
+}
+program template world { vertex "fullscreen"; fragment "world_main"; }

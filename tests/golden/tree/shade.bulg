@@ -1,0 +1,14 @@
+// A fragment stage whose spec it reads through a constant, in a condition that folds; its
+// programs' vertex stage (wave) reads a spec of its own.
+spec bool LOUD = false;
+const bool QUIET = !LOUD;
+in vec2 vUv;
+out vec4 fragColor;
+void main(){ if(QUIET){ fragColor=vec4(vUv,0.,1.); } else { fragColor=vec4(1.); } }
+program template shaded { vertex "wave"; fragment "shade"; }
+program quiet : shaded;
+program loud : shaded { spec LOUD = true; }
+program moved : shaded { spec AMP = 2.; }
+program moved_too : shaded { spec AMP = 2.; }
+program moved_far : shaded { spec AMP = 3.; }
+program still : shaded { spec AMP = 0.; }

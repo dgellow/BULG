@@ -1,0 +1,3 @@
+// The per-frame block every program shares (as Kykeon's frame.bulg).
+uniform block Frame { vec4 uRes4; float uTime; };
+alias uRes = (uRes4.xy);

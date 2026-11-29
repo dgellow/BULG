@@ -28,3 +28,11 @@ jobs:
       - name: metal toolchain
         run: xcrun -sdk macosx metal -v || xcodebuild -downloadComponent MetalToolchain
       - run: tests/metal_compile.sh tests/golden
+      # a tree shaped like a host's (tests/golden/tree), as `bulg emit` writes it: each
+      # function once, the directory linked into one library as it is
+      - name: zig
+        run: |
+          curl -sSfL https://ziglang.org/download/0.17.1/zig-aarch64-macos-0.17.1.tar.xz | tar -xJ -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/zig-aarch64-macos-0.17.1" >> "$GITHUB_PATH"
+      - run: zig build
+      - run: tests/metal_tree.sh tests/golden/tree

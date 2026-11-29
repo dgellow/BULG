@@ -1,0 +1,8 @@
+// A fragment stage given nothing: every program that uses it shares flat_frag.
+in vec2 vUv;
+out vec4 fragColor;
+void main(){ fragColor=vec4(vUv,.5,1.); }
+program flat_a { vertex "fullscreen"; fragment "flat"; }
+program flat_b { vertex "fullscreen"; fragment "flat"; }
+program flat_c { vertex "fullscreen"; fragment "flat"; }
+program lifted { vertex "lifted"; fragment "flat"; }

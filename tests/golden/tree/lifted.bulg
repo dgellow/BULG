@@ -1,0 +1,9 @@
+// A vertex stage that reads a loose uniform: its text holds the program's bulg_Params,
+// both stages', so it is the program's.
+uniform float uLift;
+out vec2 vUv;
+void main(){
+  vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));
+  vUv=p;
+  gl_Position=vec4(p*2.-1.+vec2(0.,uLift),0.,1.);
+}
