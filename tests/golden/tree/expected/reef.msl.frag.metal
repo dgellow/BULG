@@ -1,5 +1,6 @@
 #include <metal_stdlib>
 using namespace metal;
+namespace {
 struct Frame {
   float4 uRes4;
   float uTime;
@@ -20,6 +21,7 @@ struct bulg_Stage {
     fragColor = float4(c, 1.f);
   }
 };
+}
 struct bulg_FragmentIn {
   float2 vUv [[user(vUv)]];
 };

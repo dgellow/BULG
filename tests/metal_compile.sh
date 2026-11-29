@@ -2,7 +2,10 @@
 # Every *.metal file under DIR compiled by Apple's Metal compiler, for macOS and for iOS,
 # with fast math off (as a Metal host must compile BULG's texts: see docs/targets.md),
 # then linked into one library per platform: every entry point's name is unique, and a
-# stage programs share is one text (each distinct text is linked once).
+# stage programs share is one text (each distinct text is linked once). Each text defines
+# no name with external linkage but its entry points: in one library, a name two texts
+# define is kept once (an inline function from each, without an error), and an entry
+# point would call the other text's.
 #
 #   tests/metal_compile.sh DIR
 #
@@ -24,9 +27,25 @@ for f in $(find "$dir" -name '*.metal' | sort); do
       bad=$((bad + 1))
       echo "$f ($sdk):"
       sed 's/^/  /' "$tmp/log" | head -20
-    elif [ -s "$tmp/log" ]; then
-      echo "$f ($sdk) warns:"
-      sed 's/^/  /' "$tmp/log" | head -10
+    else
+      if [ -s "$tmp/log" ]; then
+        echo "$f ($sdk) warns:"
+        sed 's/^/  /' "$tmp/log" | head -10
+      fi
+      # the names it defines for the linker, against its entry points
+      grep -oE "^\[\[(vertex|fragment)\]\] [A-Za-z_]+ [A-Za-z0-9_]+\(" "$f" | sed -E 's/.* ([A-Za-z0-9_]+)\($/\1/' | sort > "$tmp/entries"
+      if ! xcrun -sdk "$sdk" metal-nm --defined-only --extern-only --format=just-symbols "$air" > "$tmp/syms" 2> "$tmp/log"; then
+        bad=$((bad + 1))
+        echo "$f ($sdk): metal-nm failed:"
+        sed 's/^/  /' "$tmp/log" | head -5
+      else
+        extra=$(sort "$tmp/syms" | comm -23 - "$tmp/entries")
+        if [ -n "$extra" ]; then
+          bad=$((bad + 1))
+          echo "$f ($sdk): defines for the linker names that are not its entry points:"
+          echo "$extra" | sed 's/^/  /' | head -10
+        fi
+      fi
     fi
   done
 done

@@ -1,5 +1,6 @@
 #include <metal_stdlib>
 using namespace metal;
+namespace {
 struct sampler2D { texture2d<float> t; sampler s; };
 static inline float4 texture(sampler2D x, float2 uv) { return x.t.sample(x.s, uv); }
 struct Hit {
@@ -54,6 +55,7 @@ struct bulg_Stage {
     }
   }
 };
+}
 struct bulg_FragmentIn {
   int vKind [[user(vKind), flat]];
   float2 vUv [[user(vUv)]];

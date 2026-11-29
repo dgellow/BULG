@@ -1,5 +1,6 @@
 #include <metal_stdlib>
 using namespace metal;
+namespace {
 constant float AMP = 2.f;
 struct bulg_Stage {
   float4 gl_Position;
@@ -11,6 +12,7 @@ struct bulg_Stage {
     gl_Position = float4(p * 2.f - 1.f, 0.f, 1.f);
   }
 };
+}
 struct bulg_VertexOut {
   float4 gl_Position [[position]];
   float2 vUv [[user(vUv)]];

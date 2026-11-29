@@ -1053,6 +1053,11 @@ const Emitter = struct {
     /// and hands the outputs on. Metal has no mutable program-scope variables and its
     /// functions see only what they are given: the struct is how the text keeps GLSL's
     /// globals and calls as written.
+    ///
+    /// All but the entry point is in an unnamed namespace: a host links every stage's text
+    /// into one library, where a name with external linkage defined by two texts (each
+    /// text's `bulg_Stage`, its member functions, the prelude's helpers, which differ by
+    /// stage) is kept once, and an entry point would call another text's `main`.
     fn runMsl(e: *Emitter) Error!void {
         try e.r.collect();
         const sorted = try e.r.order();
@@ -1116,6 +1121,8 @@ const Emitter = struct {
         e.depth = 0;
         try e.put("};");
         try e.nl();
+        try e.put("}");
+        try e.nl();
 
         try e.mslEntry(blocks, params.len > 0, samplers, ins, outs);
 
@@ -1124,6 +1131,7 @@ const Emitter = struct {
         defer e.text.allocator.free(body);
         var pre: std.ArrayList(u8) = .empty;
         try pre.appendSlice(e.a, msl.header);
+        try pre.appendSlice(e.a, "namespace {\n");
         var it = e.helpers.iterator();
         while (it.next()) |h| try pre.appendSlice(e.a, msl.helperIn(h, e.stage == .vertex));
         const shift: u32 = @intCast(std.mem.count(u8, pre.items, "\n"));
