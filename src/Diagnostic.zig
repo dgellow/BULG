@@ -107,6 +107,9 @@ pub const Code = enum(u16) {
     bad_metadata = 230,
     /// a metadata key that neither BULG nor the host's schema has (only with a schema)
     unknown_metadata = 231,
+    /// a program's `target` with a format or a blend the host's schema does not name, or
+    /// the same target twice in one program
+    bad_target = 232,
     _,
 
     /// `E0001`

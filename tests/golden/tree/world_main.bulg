@@ -10,4 +10,5 @@ void main(){
   if(FADE){ c*=.5; }
   fragColor=vec4(c,1.);
 }
-program template world { vertex "fullscreen"; fragment "world_main"; }
+// a world draws into the scene, which is rgba16f or rgba8 by device, with depth
+program template world { vertex "fullscreen"; fragment "world_main"; target rgba16f depth; target rgba8 depth; }

@@ -277,7 +277,13 @@ const Gen = struct {
             if (in.location) |l| try g.print("{d}", .{l}) else try g.put("null");
             try g.put(" },\n");
         }
-        try g.put("        },\n        .files = &.{");
+        try g.put("        },\n        .targets = &.{");
+        for (p.targets, 0..) |t, i| {
+            try g.print("{s}.{{ .format = \"{s}\", .depth = {}, .blend = ", .{ if (i == 0) "" else ", ", t.format, t.depth });
+            if (t.blend) |b| try g.print("\"{s}\"", .{b}) else try g.put("null");
+            try g.put(" }");
+        }
+        try g.put("},\n        .files = &.{");
         for (r.files, 0..) |f, i| try g.print("{s}\"{f}\"", .{ if (i == 0) "" else ", ", std.zig.fmtString(f) });
         try g.put("},\n    };\n};\n");
     }
@@ -407,6 +413,9 @@ const prelude =
     \\    attributes: []const MetalAttribute,
     \\};
     \\
+    \\/// A draw state a program declares (`target FORMAT [depth] [blend MODE];`).
+    \\pub const Target = struct { format: []const u8, depth: bool, blend: ?[]const u8 };
+    \\
     \\/// A program: its texts, and what a host binds to run it.
     \\pub const Info = struct {
     \\    name: []const u8,
@@ -424,6 +433,9 @@ const prelude =
     \\    specs: []const Spec,
     \\    inputs: []const Input,
     \\    /// the sources it was made from
+    \\    /// what it draws into (`target` items): the host's names for a format and a blend
+    \\    /// (null: no blending), and whether there is a depth buffer
+    \\    targets: []const Target = &.{},
     \\    files: []const []const u8,
     \\};
     \\

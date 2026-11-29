@@ -95,7 +95,9 @@ BULG knows the core keys and checks them (sema: metadata):
   the schema's keys have their arguments checked like the core's (E0230). A schema names
   each key, its arguments (`number`, `string` or `word`; for the last two, optionally the values allowed),
   which may be left out (`optional`) or repeated (`rest`, the last), and the
-  declarations it may be on. It cannot redefine a core key. The format is ZON:
+  declarations it may be on. It cannot redefine a core key. It may also name the
+  formats and the blends a program's `target` may give (`.formats`, `.blends`; see
+  Programs). The format is ZON:
 
 ```zig
 .{ .keys = .{
@@ -183,8 +185,8 @@ size an array.
 ## Programs
 
 ```glsl
-program template world { vertex "fullscreen"; fragment "world_main"; }
-program reef : world { spec FADE = true; }
+program template world { vertex "fullscreen"; fragment "world_main"; target rgba16f depth; }
+program reef : world { spec FADE = true; target rgba8 blend premul; }
 program cover_star_lattice : cover { link "worlds/star_lattice"; spec ART_COVER = true; }
 ```
 
@@ -203,6 +205,16 @@ program cover_star_lattice : cover { link "worlds/star_lattice"; spec ART_COVER 
   belong to the fragment stage; the vertex variables belong to the vertex stage.
 - `spec NAME = value;` sets a spec constant of the stage's modules, with a constant of
   its type (sema: programs: stages, externs and spec values).
+- `target FORMAT [depth] [blend MODE];` says what the program draws into: the format of
+  the colour target, whether there is a depth buffer, and the blending (none without
+  `blend`). A program may have several; a child has its parent's, then its own (one
+  given again is kept once; given twice in one program, an error, E0232). FORMAT and
+  MODE are the host's names (its GPU layer's formats and blend modes): BULG does not
+  know them, and with a host schema (`formats`, `blends`) a name it does not list is an
+  error, with the nearest as the hint. `target`, `depth` and `blend` are words only
+  there: a shader's variable may be named `target`. The targets are in the reflection
+  (`targets`) and the manifest (`bulg emit --manifest`): a host makes its pipelines
+  ahead from them, and can check each draw against them.
 
 ## Left out of v0
 

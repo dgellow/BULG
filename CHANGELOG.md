@@ -101,6 +101,11 @@ Language for Graphics, and its files are `.bulg`.
   `entry` and `msl_entry` in the generated Zig). `bulg emit --dialect msl` writes each
   function once. `bulg gen` refuses one name with two texts. `tests/metal_compile.sh`
   links the golden texts into one library.
+- A program's `target FORMAT [depth] [blend MODE];` items say what it draws into; a
+  child has its parent's, then its own. The names are the host's, checked against a
+  schema's `.formats` and `.blends` when it lists them (E0232, with the nearest name as
+  the hint). They are in `Ir.Program.targets`, the generated `Info.targets`, the JSON
+  reflection and the manifest's `programs[].targets`.
 - `bulg emit --root DIR` names modules by their path in the tree (as `gen` does), and an
   unknown import under named files says so; `--manifest FILE` writes the emitted files,
   their entry points and each program's stages as JSON (`bulg.manifest/1`,

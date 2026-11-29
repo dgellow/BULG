@@ -12,6 +12,7 @@
 //!         "specs": [ { "name", "type", "value", "default", "meta" } ],
 //!         "inputs" | "varyings" | "outputs": [ { "name", "type", "location": 0 | null, "flat" } ],
 //!         "uses": { "vertex": [...], "fragment": [...] },
+//!         "targets": [ { "format", "depth", "blend": ".." | null } ],
 //!         "files": [ "path", ... ] } ] }
 //!
 //! Types are GLSL's names (`vec3`, `float[9]`, a struct's name). Numbers are numbers;
@@ -158,6 +159,17 @@ fn program(s: *const Session, j: *std.json.Stringify, r: R.Reflection) std.Io.Wr
     try uses(j, "vertex", r.vertex_uses);
     try uses(j, "fragment", r.fragment_uses);
     try j.endObject();
+
+    try j.objectField("targets");
+    try j.beginArray();
+    for (r.targets) |t| {
+        try j.beginObject();
+        try field(j, "format", t.format);
+        try field(j, "depth", t.depth);
+        try field(j, "blend", t.blend);
+        try j.endObject();
+    }
+    try j.endArray();
 
     try j.objectField("files");
     try j.write(r.files);

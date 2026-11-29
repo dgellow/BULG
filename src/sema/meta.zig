@@ -25,6 +25,10 @@ pub const Error = error{OutOfMemory};
 ///     } }
 pub const Schema = struct {
     keys: []const Key = &.{},
+    /// the names a program's `target` may give a format, and a blend (empty: any name):
+    /// the host's (a GPU layer's formats, its blend modes)
+    formats: []const []const u8 = &.{},
+    blends: []const []const u8 = &.{},
 
     pub const Kind = enum { param, spec, uniform };
     pub const ArgKind = enum {
@@ -89,6 +93,10 @@ pub const Schema = struct {
             }
             if (k.on.len == 0) return "a key with an empty `on` can go nowhere";
         }
+        for ([_][]const []const u8{ s.formats, s.blends }) |names| for (names, 0..) |n, i| {
+            if (n.len == 0 or !isWord(n)) return "a format's or a blend's name is letters, digits and `_`, not starting with a digit";
+            for (names[0..i]) |o| if (std.mem.eql(u8, o, n)) return "a format or a blend is in the schema twice";
+        };
         return null;
     }
 };
@@ -356,6 +364,20 @@ fn plural(n: usize) []const u8 {
 
 /// The edit distance between two short names (insertions, deletions, substitutions); 99
 /// for names too long to bother with.
+/// The nearest of `names` to `name`, when one is close enough to be a misspelling.
+pub fn nearest(name: []const u8, names: []const []const u8) ?[]const u8 {
+    var best: ?[]const u8 = null;
+    var best_d: usize = 3;
+    for (names) |n| {
+        const d = distance(name, n);
+        if (d < best_d) {
+            best_d = d;
+            best = n;
+        }
+    }
+    return best;
+}
+
 fn distance(a: []const u8, b: []const u8) usize {
     if (a.len > 31 or b.len > 31) return 99;
     var row: [32]usize = undefined;

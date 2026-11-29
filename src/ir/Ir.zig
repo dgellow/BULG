@@ -261,7 +261,12 @@ pub const Program = struct {
     vertex: ?StageInfo,
     fragment: ?StageInfo,
     specs: []const SpecValue,
+    /// what it draws into (`target` items, a template's first): the host's names for a
+    /// format and a blend (none: no blending), and whether there is a depth buffer
+    targets: []const Target = &.{},
 };
+
+pub const Target = struct { format: []const u8, depth: bool, blend: ?[]const u8 };
 
 pub const StageInfo = struct {
     /// the module with `main`

@@ -1,4 +1,4 @@
 import "frame";
 vec3 scene(vec2 p){ return vec3(p,fract(uTime)); }
-program reef : world { spec FADE = true; }
+program reef : world { spec FADE = true; target rgba8 blend premul; }
 program reef_plain : world;
