@@ -4,6 +4,7 @@ struct bulg_Params {
   float uLift;
   char bulg_pad0[12];
 };
+namespace {
 struct bulg_Stage {
   constant bulg_Params* bulg_params;
   float4 gl_Position;
@@ -15,6 +16,7 @@ struct bulg_Stage {
     gl_Position = float4(p * 2.f - 1.f + float2(0.f, bulg_params->uLift), 0.f, 1.f);
   }
 };
+}
 struct bulg_VertexOut {
   float4 gl_Position [[position]];
   float2 vUv [[user(vUv)]];

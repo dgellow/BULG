@@ -84,6 +84,14 @@ The body is the GLSL text with Metal's spellings. Every rule above holds.
   struct. Its functions are member functions, as written, and `out` and `inout`
   parameters are `thread T&`. Constants made of literals and constructors are `constant`
   at program scope; any other constant is a member.
+- **Only the entry point has external linkage.** The prelude and `bulg_Stage` are in an
+  unnamed namespace. A tree's texts are linked into one library, where an inline
+  function that two texts define (each has its own `bulg_Stage::main`) would be kept
+  once, without an error, and one entry point would call the other's. The program-scope
+  declarations (structs, blocks, `bulg_Params`, constants) stay outside it: the linker
+  does not see them, and the entry point's parameters name some of them, which inside
+  would give the entry point internal linkage. `tests/metal_compile.sh` checks that
+  each compiled text defines for the linker exactly its entry points.
 - **Resources:**
   - A uniform block is a struct with std140's offsets: padding where std140 puts a member
     later, `packed_float3` for a vec3 followed by a scalar. Anything that cannot be made

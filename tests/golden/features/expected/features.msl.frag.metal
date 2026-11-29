@@ -1,7 +1,9 @@
 #include <metal_stdlib>
 using namespace metal;
+namespace {
 struct sampler2D { texture2d<float> t; sampler s; };
 static inline float4 texture(sampler2D x, float2 uv) { return x.t.sample(x.s, uv); }
+}
 struct Hit {
   float d;
   float3 n;
@@ -10,6 +12,7 @@ constant array<float, 3> W = array<float, 3>{.25f, .5f, .25f};
 struct bulg_Params {
   array<float4, 4> uSite;
 };
+namespace {
 struct bulg_Stage {
   constant bulg_Params* bulg_params;
   sampler2D uPrev;
@@ -54,6 +57,7 @@ struct bulg_Stage {
     }
   }
 };
+}
 struct bulg_FragmentIn {
   int vKind [[user(vKind), flat]];
   float2 vUv [[user(vUv)]];

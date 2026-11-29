@@ -5,6 +5,7 @@ struct Frame {
   float uTime;
   char bulg_pad0[12];
 };
+namespace {
 struct bulg_Stage {
   constant Frame* bulg_Frame;
   float2 vUv;
@@ -20,6 +21,7 @@ struct bulg_Stage {
     fragColor = float4(c, 1.f);
   }
 };
+}
 struct bulg_FragmentIn {
   float2 vUv [[user(vUv)]];
 };

@@ -9,6 +9,7 @@ struct Frame {
 constant float TAU = 6.28318530718f;
 constant int STEPS = 48;
 constant float GAIN = 1.f;
+namespace {
 struct bulg_Stage {
   constant Frame* bulg_Frame;
   float2x2 rot(float a) {
@@ -42,6 +43,7 @@ struct bulg_Stage {
     fragColor = float4(c * GAIN, side);
   }
 };
+}
 struct bulg_FragmentIn {
   float2 vUv [[user(vUv)]];
 };
