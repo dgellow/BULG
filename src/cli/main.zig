@@ -44,6 +44,19 @@ const commands = [_]Command{
     \\--from takes lines `MODULE NAME VALUE...` (`#` starts a comment). The tree is
     \\checked with the new values first: on an error nothing is written
     },
+    .{ .name = "stats", .synopsis = "bulg stats [--meta-schema FILE] [--json FILE] [--baseline FILE] [--tolerance PCT] (--root DIR | FILE...)", .text =
+    \\what each built program's stages cost once every call is inlined, as Metal's
+    \\compiler does (bulg.cost), the largest unrolled first: `size` (the code's nodes),
+    \\`unrolled` (that with loops of a constant count unrolled: compile time follows
+    \\it), `work` (one invocation's, a branch the larger side), `samples` (texture
+    \\reads, counted as work is) and `open` (loops whose count is not a constant,
+    \\counted once)
+    \\  --json FILE       also write them as JSON (bulg.stats/1)
+    \\  --baseline FILE   compare with a --json written before: exit 1 if a stage's size,
+    \\                    unrolled size or work grew by more than --tolerance (10 by
+    \\                    default: percent);
+    \\                    a stage the baseline does not have is said, not failed
+    },
     .{ .name = "reflect", .synopsis = "bulg reflect FILE...", .text =
     \\check the files, and print every program's reflection as JSON (bulg.reflection/1)
     },
@@ -112,6 +125,7 @@ pub fn main(init: std.process.Init) !u8 {
     if (std.mem.eql(u8, cmd, "check")) return check(gpa, io, files, out, err);
     if (std.mem.eql(u8, cmd, "emit")) return emit(gpa, io, files, out, err);
     if (std.mem.eql(u8, cmd, "gen")) return gen(gpa, io, files, err);
+    if (std.mem.eql(u8, cmd, "stats")) return stats(gpa, io, files, out, err);
     if (std.mem.eql(u8, cmd, "set-default")) return setDefault(gpa, io, files, out, err);
     if (std.mem.eql(u8, cmd, "reflect")) {
         var s: bulg.Session = .init(gpa, .{});
@@ -295,6 +309,77 @@ fn emit(gpa: std.mem.Allocator, io: std.Io, raw: []const [:0]const u8, out: *std
     };
     try out.print("{d} of {d} programs emitted ({t})\n", .{ written, programs, dialect });
     return if (s.errorCount() == 0 and written == programs) 0 else 1;
+}
+
+fn stats(gpa: std.mem.Allocator, io: std.Io, raw: []const [:0]const u8, out: *std.Io.Writer, err: *std.Io.Writer) !u8 {
+    var root: ?[]const u8 = null;
+    var json_path: ?[]const u8 = null;
+    var baseline_path: ?[]const u8 = null;
+    var schema_path: ?[]const u8 = null;
+    var tolerance: f64 = 10;
+    var i: usize = 0;
+    while (i + 1 < raw.len and std.mem.startsWith(u8, raw[i], "--")) : (i += 2) {
+        const v = raw[i + 1];
+        if (std.mem.eql(u8, raw[i], "--root")) {
+            root = v;
+        } else if (std.mem.eql(u8, raw[i], "--json")) {
+            json_path = v;
+        } else if (std.mem.eql(u8, raw[i], "--baseline")) {
+            baseline_path = v;
+        } else if (std.mem.eql(u8, raw[i], "--meta-schema")) {
+            schema_path = v;
+        } else if (std.mem.eql(u8, raw[i], "--tolerance")) {
+            tolerance = std.fmt.parseFloat(f64, v) catch {
+                try err.print("--tolerance takes a percent, not `{s}`\n", .{v});
+                return 2;
+            };
+        } else break;
+    }
+    const files = raw[i..];
+    if ((root != null) == (files.len > 0)) {
+        try err.writeAll(usage);
+        return 2;
+    }
+    var schema_arena: std.heap.ArenaAllocator = .init(gpa);
+    defer schema_arena.deinit();
+    var schema: ?bulg.MetaSchema = null;
+    if (schema_path) |sp| schema = (try loadSchema(gpa, io, schema_arena.allocator(), sp, err)) orelse return 1;
+    var s: bulg.Session = .init(gpa, .{ .meta_schema = if (schema) |*sc| sc else null });
+    defer s.deinit();
+    const a = s.arena();
+    if (root) |r| {
+        for (try readTree(gpa, io, a, r, s.limits)) |f| _ = try s.addSource(f.name, f.text);
+    } else if (!try load(gpa, io, &s, files, err)) return 1;
+    try s.analyze();
+    for (s.diagnostics()) |d| try d.render(err, s.source(d.span.src));
+    if (s.errorCount() > 0) return 1;
+    const entries = try bulg.cost.tree(&s, a);
+    try out.print("{s:>9} {s:>10} {s:>11} {s:>8} {s:>5}  program (stage)\n", .{ "size", "unrolled", "work", "samples", "open" });
+    for (entries) |e| try out.print("{d:>9} {d:>10} {d:>11} {d:>8} {d:>5}  {s} ({t})\n", .{ e.cost.size, e.cost.unrolled, e.cost.work, e.cost.samples, e.cost.open_loops, e.program, e.stage });
+    const cwd = std.Io.Dir.cwd();
+    if (json_path) |jp| {
+        var buf: std.Io.Writer.Allocating = .init(gpa);
+        defer buf.deinit();
+        try bulg.cost.writeJson(entries, &buf.writer);
+        try cwd.writeFile(io, .{ .sub_path = jp, .data = buf.written() });
+    }
+    const bp = baseline_path orelse return 0;
+    const text = cwd.readFileAlloc(io, bp, a, .limited(16 << 20)) catch |e| {
+        try err.print("{s}: {t}\n", .{ bp, e });
+        return 1;
+    };
+    const cmp = bulg.cost.compare(entries, text, tolerance / 100, a) catch |e| switch (e) {
+        error.BadBaseline => {
+            try err.print("{s}: not a bulg.stats/1 file (bulg stats --json writes one)\n", .{bp});
+            return 1;
+        },
+        else => |x| return x,
+    };
+    for (cmp.grew) |c| try out.print("grew past {d}%: {s} ({t}): size {d} -> {d}, unrolled {d} -> {d}, work {d} -> {d}\n", .{ tolerance, c.program, c.stage, c.was.?.size, c.now.size, c.was.?.unrolled, c.now.unrolled, c.was.?.work, c.now.work });
+    for (cmp.new) |c| try out.print("not in the baseline: {s} ({t})\n", .{ c.program, c.stage });
+    try out.print("against {s}: {d} stages grew past {d}%, {d} shrank past it, {d} new\n", .{ bp, cmp.grew.len, tolerance, cmp.shrank, cmp.new.len });
+    if (cmp.shrank > 0 and cmp.grew.len == 0) try out.print("(the baseline can be written again: bulg stats --json {s})\n", .{bp});
+    return if (cmp.grew.len > 0) 1 else 0;
 }
 
 fn gen(gpa: std.mem.Allocator, io: std.Io, raw: []const [:0]const u8, err: *std.Io.Writer) !u8 {

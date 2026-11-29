@@ -101,6 +101,14 @@ bulg emit --dialect D --out DIR (--root DIR | FILE...) [--manifest F]
                                      program's stages as JSON (bulg.manifest/1)
 bulg gen --root DIR --out FILE.zig  what addShaderTree runs (with --meta-schema F
                                      when it is given one)
+bulg stats (--root DIR | FILE...) [--json F] [--baseline F [--tolerance PCT]]
+                                     what each stage costs with every call inlined
+                                     (bulg.cost): size, size with constant loops
+                                     unrolled (what compile time follows), work and
+                                     texture reads an invocation, loops of no constant
+                                     count. --json writes them (bulg.stats/1);
+                                     --baseline compares with such a file and exits 1
+                                     on a stage grown past the tolerance (10 percent)
 bulg set-default --root DIR MODULE NAME VALUE...
 bulg set-default --root DIR --from FILE
                                      write a param's default into its source: the
