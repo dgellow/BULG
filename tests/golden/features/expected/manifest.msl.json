@@ -6,6 +6,6 @@
     { "entry": "b_frag_b23311f9a2f3", "stage": "fragment", "file": "b_frag_b23311f9a2f3.metal" }
   ],
   "programs": [
-    { "name": "features", "vertex": { "entry": "v_vert", "file": "v_vert.metal" }, "fragment": { "entry": "b_frag_b23311f9a2f3", "file": "b_frag_b23311f9a2f3.metal" } }
+    { "name": "features", "vertex": { "entry": "v_vert", "file": "v_vert.metal" }, "fragment": { "entry": "b_frag_b23311f9a2f3", "file": "b_frag_b23311f9a2f3.metal" }, "targets": [] }
   ]
 }

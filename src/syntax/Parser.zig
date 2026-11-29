@@ -374,15 +374,36 @@ fn programItem(p: *Parser) ParseError!Index {
     const kind: Ast.ProgramItemKind = switch (p.tag()) {
         .kw_link => .link,
         .kw_spec => .spec,
+        // (words only here: a shader may name a variable `vertex` or `target`)
         .identifier => if (std.mem.eql(u8, p.text_(t), "vertex"))
             .vertex
         else if (std.mem.eql(u8, p.text_(t), "fragment"))
             .fragment
+        else if (std.mem.eql(u8, p.text_(t), "target"))
+            .target
         else
-            return p.fail(.expected_token, "expected `vertex`, `fragment`, `link` or `spec`", null),
-        else => return p.fail(.expected_token, "expected `vertex`, `fragment`, `link` or `spec`", null),
+            return p.fail(.expected_token, "expected `vertex`, `fragment`, `link`, `spec` or `target`", null),
+        else => return p.fail(.expected_token, "expected `vertex`, `fragment`, `link`, `spec` or `target`", null),
     };
     _ = p.next();
+    if (kind == .target) {
+        // target FORMAT [depth] [blend MODE];
+        const format = try p.expectName();
+        var depth = false;
+        var blend: u32 = 0;
+        while (p.tag() == .identifier) {
+            const w = p.text_(p.i);
+            if (std.mem.eql(u8, w, "depth") and !depth) {
+                depth = true;
+                _ = p.next();
+            } else if (std.mem.eql(u8, w, "blend") and blend == 0) {
+                _ = p.next();
+                blend = try p.expectName();
+            } else break;
+        }
+        _ = try p.expect(.semicolon);
+        return p.add(t, .{ .program_item = .{ .kind = kind, .name = format, .value = .none, .depth = depth, .blend = blend } });
+    }
     if (kind == .spec) {
         const name = try p.expectName();
         _ = try p.expect(.equal);
@@ -918,7 +939,7 @@ test "module items print in canonical form" {
         \\vec3 cell, n;
         \\extern float map(vec3 p);
         \\float sdBox(vec3 p, vec3 b);
-        \\program template world { vertex "fullscreen"; fragment "world_main"; spec FADE = true; }
+        \\program template world { vertex "fullscreen"; fragment "world_main"; spec FADE = true; target rgba16f depth; target rgba8   blend premul ; }
         \\program gyroid_reef : world;
         \\program plain {}
         \\program cover_star_lattice : cover { link "worlds/star_lattice"; spec ART_COVER = true; }
@@ -950,6 +971,8 @@ test "module items print in canonical form" {
         \\    vertex "fullscreen";
         \\    fragment "world_main";
         \\    spec FADE = true;
+        \\    target rgba16f depth;
+        \\    target rgba8 blend premul;
         \\}
         \\program gyroid_reef : world;
         \\program plain;

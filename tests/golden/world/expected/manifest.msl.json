@@ -7,7 +7,7 @@
     { "entry": "world_main_frag_32f2da572e00", "stage": "fragment", "file": "world_main_frag_32f2da572e00.metal" }
   ],
   "programs": [
-    { "name": "reef", "vertex": { "entry": "fullscreen_vert", "file": "fullscreen_vert.metal" }, "fragment": { "entry": "world_main_frag_7956fb4784a7", "file": "world_main_frag_7956fb4784a7.metal" } },
-    { "name": "reef_plain", "vertex": { "entry": "fullscreen_vert", "file": "fullscreen_vert.metal" }, "fragment": { "entry": "world_main_frag_32f2da572e00", "file": "world_main_frag_32f2da572e00.metal" } }
+    { "name": "reef", "vertex": { "entry": "fullscreen_vert", "file": "fullscreen_vert.metal" }, "fragment": { "entry": "world_main_frag_7956fb4784a7", "file": "world_main_frag_7956fb4784a7.metal" }, "targets": [] },
+    { "name": "reef_plain", "vertex": { "entry": "fullscreen_vert", "file": "fullscreen_vert.metal" }, "fragment": { "entry": "world_main_frag_32f2da572e00", "file": "world_main_frag_32f2da572e00.metal" }, "targets": [] }
   ]
 }

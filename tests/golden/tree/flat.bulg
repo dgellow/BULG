@@ -2,7 +2,7 @@
 in vec2 vUv;
 out vec4 fragColor;
 void main(){ fragColor=vec4(vUv,.5,1.); }
-program flat_a { vertex "fullscreen"; fragment "flat"; }
+program flat_a { vertex "fullscreen"; fragment "flat"; target bgra8; }
 program flat_b { vertex "fullscreen"; fragment "flat"; }
 program flat_c { vertex "fullscreen"; fragment "flat"; }
-program lifted { vertex "lifted"; fragment "flat"; }
+program lifted { vertex "lifted"; fragment "flat"; target rgba8 blend premul; }

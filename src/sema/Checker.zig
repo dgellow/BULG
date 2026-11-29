@@ -1904,6 +1904,7 @@ const ProgDecl = struct {
     fragment: ?Item = null,
     links: std.ArrayList(Item) = .empty,
     specs: std.ArrayList(SpecItem) = .empty,
+    targets: std.ArrayList(Ir.Target) = .empty,
 };
 
 /// A module named in a program, and where (for messages).
@@ -1938,6 +1939,7 @@ fn linkPrograms(c: *Checker) Error!void {
             .vertex = null,
             .fragment = null,
             .specs = &.{},
+            .targets = pd.targets.items,
         };
         if (!d.is_template and pd.state == .done and !pd.broken) {
             if (pd.vertex == null or pd.fragment == null) {
@@ -1982,15 +1984,33 @@ fn resolveProgram(c: *Checker, decls: []ProgDecl, by_name: *std.StringHashMapUnm
             self.fragment = parent.fragment;
             try self.links.appendSlice(c.a, parent.links.items);
             try self.specs.appendSlice(c.a, parent.specs.items);
+            try self.targets.appendSlice(c.a, parent.targets.items);
         } else {
             try c.report(pd.module, d.parent, .bad_program, "no program `{s}`", .{pname});
             decls[i].broken = true;
         }
     }
     const self = &decls[i];
+    const inherited = self.targets.items.len;
     for (m.nodeList(d.items)) |it| {
         const pi = m.node(@fromBackingInt(@intCast(it))).data.program_item;
         switch (pi.kind) {
+            .target => {
+                const t: Ir.Target = .{ .format = m.text(pi.name), .depth = pi.depth, .blend = if (pi.blend != 0) m.text(pi.blend) else null };
+                if (c.s.meta_schema) |sc| {
+                    if (!try c.knownName(self.module, pi.name, t.format, sc.formats, "format")) continue;
+                    if (t.blend) |b| if (!try c.knownName(self.module, pi.blend, b, sc.blends, "blend")) continue;
+                }
+                const again = for (self.targets.items, 0..) |o, k| {
+                    if (std.mem.eql(u8, o.format, t.format) and o.depth == t.depth and std.mem.eql(u8, o.blend orelse "", t.blend orelse "")) break k;
+                } else null;
+                if (again) |k| {
+                    // a template's, given again: the same target, kept once
+                    if (k >= inherited) try c.report(self.module, pi.name, .bad_target, "program `{s}` gives this target twice", .{m.text(d.name)});
+                    continue;
+                }
+                try self.targets.append(c.a, t);
+            },
             .spec => {
                 const sname = m.text(pi.name);
                 const item: SpecItem = .{ .name = sname, .value = pi.value, .tok = pi.name, .decl_module = self.module };
@@ -2017,6 +2037,16 @@ fn resolveProgram(c: *Checker, decls: []ProgDecl, by_name: *std.StringHashMapUnm
         }
     }
     self.state = .done;
+}
+
+/// Whether the host's schema names `name` among `names` (any name when it lists none);
+/// reported, with the nearest as the hint, when it does not.
+fn knownName(c: *Checker, mi: u32, tok: u32, name: []const u8, names: []const []const u8, what: []const u8) Error!bool {
+    if (names.len == 0) return true;
+    for (names) |n| if (std.mem.eql(u8, n, name)) return true;
+    const hint = if (@import("meta.zig").nearest(name, names)) |b| try std.fmt.allocPrint(c.s.arena(), "did you mean `{s}`?", .{b}) else null;
+    try c.reportHint(mi, tok, .bad_target, hint, "no {s} `{s}` in the host's schema", .{ what, name });
+    return false;
 }
 
 /// Adds `mi` and everything it imports to `set` (once each).

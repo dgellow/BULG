@@ -311,3 +311,52 @@ test "out of memory anywhere is reported, never leaked" {
         }
     }.run, .{});
 }
+
+test "a program's targets: parsed, printed, inherited, checked against the host's names" {
+    const files = [_]struct { []const u8, []const u8 }{
+        .{ "v.bulg", "out vec2 vUv;\nvoid main(){ vUv = vec2(0.); gl_Position = vec4(0.,0.,0.,1.); }\n" },
+        .{
+            "f.bulg",
+            \\in vec2 vUv;
+            \\out vec4 o;
+            \\// a variable may be named `target`: the word is only an item's inside a program
+            \\float target = 1.;
+            \\void main(){ o = vec4(vUv, target, 1.); }
+            \\program template pass { vertex "v"; fragment "f"; target rgba16f depth; target rgba8 depth; }
+            \\program glow : pass { target rgba16f depth blend premul; target rgba8 depth; }
+            \\program plain { vertex "v"; fragment "f"; }
+        },
+    };
+    var s = try analyzeWith(&files, null);
+    defer s.deinit();
+    try std.testing.expectEqual(@as(usize, 0), s.errorCount());
+    const glow = s.findProgram("glow").?;
+    // the template's two, then its own (the template's rgba8 given again, kept once)
+    try std.testing.expectEqual(@as(usize, 3), glow.targets.len);
+    try std.testing.expectEqualStrings("rgba16f", glow.targets[0].format);
+    try std.testing.expect(glow.targets[0].depth and glow.targets[0].blend == null);
+    try std.testing.expectEqualStrings("premul", glow.targets[2].blend.?);
+    try std.testing.expectEqual(@as(usize, 0), s.findProgram("plain").?.targets.len);
+
+    // the host's names: a typo is an error, with the name it was likely meant to be
+    const schema: meta.Schema = .{ .formats = &.{ "rgba8", "rgba16f", "bgra8" }, .blends = &.{ "add", "premul" } };
+    try std.testing.expectEqual(@as(?[]const u8, null), schema.problem());
+    const f = struct {
+        fn run(sc: *const meta.Schema, prog: []const u8, codes: []const Diagnostic.Code) !void {
+            const text = try std.fmt.allocPrint(std.testing.allocator, "in vec2 vUv;\nout vec4 o;\nvoid main(){{ o = vec4(vUv, 0., 1.); }}\n{s}\n", .{prog});
+            defer std.testing.allocator.free(text);
+            return expectCodesWith(&.{ files[0], .{ "f.bulg", text } }, sc, codes);
+        }
+    }.run;
+    try f(&schema, "program p { vertex \"v\"; fragment \"f\"; target bgra8; target rgba8 blend add; }", &.{});
+    try f(&schema, "program p { vertex \"v\"; fragment \"f\"; target rgba16; }", &.{.bad_target});
+    try f(&schema, "program p { vertex \"v\"; fragment \"f\"; target rgba8 blend premult; }", &.{.bad_target});
+    // the same target twice in one program
+    try f(&schema, "program p { vertex \"v\"; fragment \"f\"; target rgba8; target rgba8; }", &.{.bad_target});
+    var s2 = try analyzeWith(&.{ files[0], .{ "f.bulg", "in vec2 vUv;\nout vec4 o;\nvoid main(){ o = vec4(vUv, 0., 1.); }\nprogram p { vertex \"v\"; fragment \"f\"; target rgba16; }\n" } }, &schema);
+    defer s2.deinit();
+    try std.testing.expectEqualStrings("did you mean `rgba16f`?", s2.diagnostics()[0].hint.?);
+    // the schema's own names must be sound
+    try std.testing.expect((meta.Schema{ .formats = &.{ "rgba8", "rgba8" } }).problem() != null);
+    try std.testing.expect((meta.Schema{ .blends = &.{"9x"} }).problem() != null);
+}

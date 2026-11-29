@@ -24,7 +24,7 @@ pub const Function = struct {
 };
 
 pub const Stage = struct { entry: []const u8, file: []const u8 };
-pub const Program = struct { name: []const u8, vertex: Stage, fragment: Stage };
+pub const Program = struct { name: []const u8, vertex: Stage, fragment: Stage, targets: []const Ir.Target };
 
 pub const Manifest = struct {
     dialect: emit.Dialect,
@@ -39,7 +39,7 @@ pub const Manifest = struct {
         }
         try w.writeAll(if (m.functions.len == 0) "],\n  \"programs\": [" else "\n  ],\n  \"programs\": [");
         for (m.programs, 0..) |p, i| {
-            try w.print("{s}\n    {{ \"name\": {f}, \"vertex\": {{ \"entry\": {f}, \"file\": {f} }}, \"fragment\": {{ \"entry\": {f}, \"file\": {f} }} }}", .{
+            try w.print("{s}\n    {{ \"name\": {f}, \"vertex\": {{ \"entry\": {f}, \"file\": {f} }}, \"fragment\": {{ \"entry\": {f}, \"file\": {f} }}, \"targets\": [", .{
                 if (i == 0) "" else ",",
                 std.json.fmt(p.name, .{}),
                 std.json.fmt(p.vertex.entry, .{}),
@@ -47,6 +47,10 @@ pub const Manifest = struct {
                 std.json.fmt(p.fragment.entry, .{}),
                 std.json.fmt(p.fragment.file, .{}),
             });
+            for (p.targets, 0..) |t, k| {
+                try w.print("{s}{{ \"format\": {f}, \"depth\": {}, \"blend\": {f} }}", .{ if (k == 0) "" else ", ", std.json.fmt(t.format, .{}), t.depth, std.json.fmt(t.blend, .{}) });
+            }
+            try w.writeAll("] }");
         }
         try w.writeAll(if (m.programs.len == 0) "]\n}\n" else "\n  ]\n}\n");
     }
@@ -70,7 +74,7 @@ pub fn make(s: *const Session, dialect: emit.Dialect, a: std.mem.Allocator) emit
             if ((try seen.getOrPut(a, file)).found_existing) continue;
             try functions.append(a, .{ .entry = entry, .stage = stage, .file = file, .program = p });
         }
-        try programs.append(a, .{ .name = p.name, .vertex = stages[0], .fragment = stages[1] });
+        try programs.append(a, .{ .name = p.name, .vertex = stages[0], .fragment = stages[1], .targets = p.targets });
     }
     return .{ .dialect = dialect, .functions = functions.items, .programs = programs.items };
 }

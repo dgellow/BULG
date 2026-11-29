@@ -35,7 +35,7 @@ pub const Qualifier = packed struct(u8) {
 
 pub const ParamDir = enum(u8) { none, in, out, inout };
 
-pub const ProgramItemKind = enum(u8) { vertex, fragment, link, spec };
+pub const ProgramItemKind = enum(u8) { vertex, fragment, link, spec, target };
 
 pub const Data = union(enum) {
     // ---- module items
@@ -53,7 +53,9 @@ pub const Data = union(enum) {
     program: struct { name: u32, parent: u32, is_template: bool, items: Range },
     /// `vertex "file";`, `fragment "file";`, `link "file";` (value: string token) or
     /// `spec NAME = expr;` (name: token, value: expression)
-    program_item: struct { kind: ProgramItemKind, name: u32, value: Index },
+    /// `vertex "f";` (name: the string), `spec N = e;`, or `target FORMAT [depth] [blend
+    /// MODE];` (name: the format's word, blend: the mode's, 0 when there is none)
+    program_item: struct { kind: ProgramItemKind, name: u32, value: Index, depth: bool = false, blend: u32 = 0 },
 
     // ---- declarations, at any level
     /// `[layout(location = n)] qualifiers type a [= x], b[2] [{ meta }];`
@@ -265,6 +267,13 @@ const Printer = struct {
                         try p.tok(pi.name);
                         try p.w.writeAll(" = ");
                         try p.expr(pi.value, prec_assign);
+                    } else if (pi.kind == .target) {
+                        try p.tok(pi.name);
+                        if (pi.depth) try p.w.writeAll(" depth");
+                        if (pi.blend != 0) {
+                            try p.w.writeAll(" blend ");
+                            try p.tok(pi.blend);
+                        }
                     } else try p.tok(pi.name);
                     try p.w.writeAll(";\n");
                 }

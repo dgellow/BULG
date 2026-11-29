@@ -113,6 +113,8 @@ pub const Reflection = struct {
     vertex_uses: Ir.Uses,
     fragment_uses: Ir.Uses,
     /// the paths of the sources the program was made from
+    /// what the program draws into (its `target` items)
+    targets: []const Ir.Target,
     files: []const []const u8,
 };
 
@@ -183,6 +185,7 @@ pub fn reflect(s: *const Session, prog: *const Ir.Program, a: std.mem.Allocator)
         .outputs = b.frag_outs.items,
         .vertex_uses = prog.vertex.?.uses,
         .fragment_uses = prog.fragment.?.uses,
+        .targets = prog.targets,
         .files = files.items,
     };
 }

@@ -46,7 +46,10 @@ Shared by every program:
 
 `addShaderTree(b, dep, .{ .root, .dialects, .meta_schema })`: with `.meta_schema` (a
 ZON file of the host's metadata keys, docs/language.md, Metadata), a key neither BULG
-nor the schema has fails the build.
+nor the schema has fails the build, and so does a program's `target` with a format or a
+blend the schema's `.formats` or `.blends` does not list. Each program's targets are in
+`Info.targets` (format, depth, blend: null for none), for a host to make its pipelines
+ahead and to check its draws.
 
 The tree is read again at every build. It takes milliseconds, and it means a new file is
 never missed. The module is recompiled only when its text changes. A tree with errors
