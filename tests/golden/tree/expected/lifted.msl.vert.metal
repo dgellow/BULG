@@ -1,10 +1,10 @@
 #include <metal_stdlib>
 using namespace metal;
-namespace {
 struct bulg_Params {
   float uLift;
   char bulg_pad0[12];
 };
+namespace {
 struct bulg_Stage {
   constant bulg_Params* bulg_params;
   float4 gl_Position;

@@ -1,6 +1,5 @@
 #include <metal_stdlib>
 using namespace metal;
-namespace {
 struct Frame {
   float4 uRes4;
   float4 uBeat4;
@@ -10,6 +9,7 @@ struct Frame {
 constant float TAU = 6.28318530718f;
 constant int STEPS = 48;
 constant float GAIN = 1.f;
+namespace {
 struct bulg_Stage {
   constant Frame* bulg_Frame;
   float2x2 rot(float a) {

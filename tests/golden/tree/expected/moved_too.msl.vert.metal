@@ -1,7 +1,7 @@
 #include <metal_stdlib>
 using namespace metal;
-namespace {
 constant float AMP = 2.f;
+namespace {
 struct bulg_Stage {
   float4 gl_Position;
   int gl_VertexID;

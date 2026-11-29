@@ -1,11 +1,11 @@
 #include <metal_stdlib>
 using namespace metal;
-namespace {
 struct Frame {
   float4 uRes4;
   float uTime;
   char bulg_pad0[12];
 };
+namespace {
 struct bulg_Stage {
   constant Frame* bulg_Frame;
   float2 vUv;

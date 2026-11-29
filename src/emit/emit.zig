@@ -1054,10 +1054,14 @@ const Emitter = struct {
     /// functions see only what they are given: the struct is how the text keeps GLSL's
     /// globals and calls as written.
     ///
-    /// All but the entry point is in an unnamed namespace: a host links every stage's text
-    /// into one library, where a name with external linkage defined by two texts (each
-    /// text's `bulg_Stage`, its member functions, the prelude's helpers, which differ by
-    /// stage) is kept once, and an entry point would call another text's `main`.
+    /// No function but the entry point has external linkage: the prelude and `bulg_Stage`
+    /// are in an unnamed namespace. A host links every stage's text into one library,
+    /// where an inline function two texts define (each text's `bulg_Stage::main`, the
+    /// prelude's helpers, which differ by stage) is kept once, and an entry point would
+    /// call another text's. The program-scope declarations stay outside it: they are
+    /// types and constants, which the linker does not see, and the entry point's
+    /// parameters name some of them (a block, `bulg_Params`); a function whose type names
+    /// a type of an unnamed namespace has internal linkage, which an entry point cannot.
     fn runMsl(e: *Emitter) Error!void {
         try e.r.collect();
         const sorted = try e.r.order();
@@ -1083,6 +1087,8 @@ const Emitter = struct {
         if (params.len > 0) try e.mslStruct("bulg_Params", e.loose, e.loose_offsets, e.loose_size, false);
 
         // the stage
+        try e.put("namespace {");
+        try e.nl();
         try e.put("struct bulg_Stage {");
         try e.nl();
         e.depth = 1;
@@ -1131,9 +1137,12 @@ const Emitter = struct {
         defer e.text.allocator.free(body);
         var pre: std.ArrayList(u8) = .empty;
         try pre.appendSlice(e.a, msl.header);
-        try pre.appendSlice(e.a, "namespace {\n");
-        var it = e.helpers.iterator();
-        while (it.next()) |h| try pre.appendSlice(e.a, msl.helperIn(h, e.stage == .vertex));
+        if (e.helpers.count() > 0) {
+            try pre.appendSlice(e.a, "namespace {\n");
+            var it = e.helpers.iterator();
+            while (it.next()) |h| try pre.appendSlice(e.a, msl.helperIn(h, e.stage == .vertex));
+            try pre.appendSlice(e.a, "}\n");
+        }
         const shift: u32 = @intCast(std.mem.count(u8, pre.items, "\n"));
         for (e.lines.items) |*l| l.line += shift;
         try e.put(pre.items);

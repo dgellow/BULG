@@ -2,10 +2,11 @@
 # Every *.metal file under DIR compiled by Apple's Metal compiler, for macOS and for iOS,
 # with fast math off (as a Metal host must compile BULG's texts: see docs/targets.md),
 # then linked into one library per platform: every entry point's name is unique, and a
-# stage programs share is one text (each distinct text is linked once). Each text defines
-# no name with external linkage but its entry points: in one library, a name two texts
-# define is kept once (an inline function from each, without an error), and an entry
-# point would call the other text's.
+# stage programs share is one text (each distinct text is linked once). The names each
+# compiled text defines for the linker are exactly its entry points: in one library, a
+# name two texts define is kept once (an inline function from each, without an error) and
+# an entry point would call the other text's; an entry point it does not define (one of
+# internal linkage) is not in the library at all.
 #
 #   tests/metal_compile.sh DIR
 #
@@ -32,18 +33,21 @@ for f in $(find "$dir" -name '*.metal' | sort); do
         echo "$f ($sdk) warns:"
         sed 's/^/  /' "$tmp/log" | head -10
       fi
-      # the names it defines for the linker, against its entry points
+      # the names it defines for the linker: its entry points, and only those
       grep -oE "^\[\[(vertex|fragment)\]\] [A-Za-z_]+ [A-Za-z0-9_]+\(" "$f" | sed -E 's/.* ([A-Za-z0-9_]+)\($/\1/' | sort > "$tmp/entries"
-      if ! xcrun -sdk "$sdk" metal-nm --defined-only --extern-only --format=just-symbols "$air" > "$tmp/syms" 2> "$tmp/log"; then
+      if ! xcrun metal-nm --defined-only --extern-only --just-symbol-name "$air" > "$tmp/nm" 2> "$tmp/log"; then
         bad=$((bad + 1))
         echo "$f ($sdk): metal-nm failed:"
         sed 's/^/  /' "$tmp/log" | head -5
       else
-        extra=$(sort "$tmp/syms" | comm -23 - "$tmp/entries")
-        if [ -n "$extra" ]; then
+        # (a text that defines nothing for the linker: "FILE: no symbols")
+        grep -v ': no symbols$' "$tmp/nm" | sort > "$tmp/syms"
+        extra=$(comm -23 "$tmp/syms" "$tmp/entries")
+        missing=$(comm -13 "$tmp/syms" "$tmp/entries")
+        if [ -n "$extra" ] || [ -n "$missing" ]; then
           bad=$((bad + 1))
-          echo "$f ($sdk): defines for the linker names that are not its entry points:"
-          echo "$extra" | sed 's/^/  /' | head -10
+          [ -n "$extra" ] && echo "$f ($sdk): defines for the linker names that are not its entry points:" && echo "$extra" | sed 's/^/  /' | head -10
+          [ -n "$missing" ] && echo "$f ($sdk): does not define its entry points for the linker (internal linkage):" && echo "$missing" | sed 's/^/  /'
         fi
       fi
     fi
