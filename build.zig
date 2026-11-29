@@ -140,6 +140,20 @@ pub fn build(b: *std.Build) void {
     update_golden.addArg("--update");
     b.step("update-golden", "Record what the emitters write now as tests/golden's expected texts").dependOn(&update_golden.step);
 
+    // what the golden tree's stages cost (bulg stats), against what was recorded: a change
+    // that makes one grow past a tenth is seen (`zig build update-golden` records it too)
+    const stats = b.addRunArtifact(exe);
+    stats.addArgs(&.{ "stats", "--baseline" });
+    stats.addFileArg(b.path("tests/golden/tree/stats.json"));
+    stats.addArg("--root");
+    stats.addDirectoryArg(b.path("tests/golden/tree"));
+    stats.has_side_effects = true;
+    const update_stats = b.addRunArtifact(exe);
+    update_stats.addArgs(&.{ "stats", "--json", "tests/golden/tree/stats.json", "--root", "tests/golden/tree" });
+    update_stats.setCwd(b.path("."));
+    update_stats.has_side_effects = true;
+    update_golden.step.dependOn(&update_stats.step);
+
     // the golden ES 3.00 texts, compiled and linked by a real driver (ANGLE, in Chromium)
     const webgl = b.addSystemCommand(&.{"node"});
     webgl.addFileArg(b.path("tests/webgl_es300.mjs"));
@@ -161,5 +175,6 @@ pub fn build(b: *std.Build) void {
     check.dependOn(&ios.step);
     check.dependOn(&exe.step);
     check.dependOn(&run_golden.step);
+    check.dependOn(&stats.step);
     check.dependOn(&example.step);
 }

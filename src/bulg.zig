@@ -31,6 +31,8 @@ pub const MetaSchema = meta.Schema;
 /// The emitters: GLSL ES 3.00, GLSL 3.30 and MSL.
 pub const emit = @import("emit/emit.zig");
 pub const manifest = @import("emit/manifest.zig");
+/// What a stage costs once every call is inlined: its size, its work, its texture reads.
+pub const cost = @import("ir/cost.zig");
 pub const reflect = @import("reflect/Reflection.zig");
 pub const zig_gen = @import("reflect/zig.zig");
 pub const reflection_json = @import("reflect/json.zig");
@@ -56,6 +58,7 @@ test {
     _ = @import("emit/tests.zig");
     _ = @import("emit/manifest.zig");
     _ = @import("ir/reach.zig");
+    _ = @import("ir/cost.zig");
     _ = @import("reflect/Reflection.zig");
     _ = @import("reflect/tests.zig");
     _ = @import("reflect/zig.zig");
