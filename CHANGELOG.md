@@ -67,12 +67,11 @@ Language for Graphics, and its files are `.bulg`.
   ones included).
 - `Source` (line and column of a span), `Diagnostic` (stable codes E0001-E0007, a list with
   a limit, rendering with a caret), `Limits`, `Token`, `Lexer.tokenize`.
-- `cost`: what a stage costs once every call is inlined, after specialisation: its size,
-  its size with every loop of a constant count unrolled (an upper bound: a compiler
-  unrolls only short loops), the work
-  and texture reads of one invocation. `bulg stats` prints a tree's, writes them as JSON
-  (bulg.stats/1) and compares a run with a baseline; `zig build check` holds the golden
-  tree's.
+- `cost`: what a stage costs once every call is inlined, after specialisation: its size
+  (which Metal's compile time follows), its size with every constant loop unrolled, the
+  work and texture reads of one invocation. `bulg stats` prints a tree's, writes them as
+  JSON (bulg.stats/1) and compares a run with a baseline, on size and work; `zig build
+  check` holds the golden tree's.
 
 ### Reflection and the build
 - `reflect.reflect`: per program, what its texts declare:

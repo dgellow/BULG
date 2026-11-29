@@ -46,15 +46,14 @@ const commands = [_]Command{
     },
     .{ .name = "stats", .synopsis = "bulg stats [--meta-schema FILE] [--json FILE] [--baseline FILE] [--tolerance PCT] (--root DIR | FILE...)", .text =
     \\what each built program's stages cost once every call is inlined, as Metal's
-    \\compiler does (bulg.cost), the largest unrolled first: `size` (the code's nodes),
-    \\`unrolled` (that with every loop of a constant count unrolled: an upper bound,
-    \\a compiler unrolls only short loops), `work` (one invocation's, a branch the
-    \\larger side), `samples` (texture reads, counted as work is) and `open` (loops
-    \\whose count is not a constant, counted once)
+    \\compiler does (bulg.cost), the largest first: `size` (the code's nodes: compile
+    \\time follows it), `unrolled` (that with every constant loop unrolled: how large
+    \\the stage would be, not what it costs to compile), `work` (one invocation's, a
+    \\branch the larger side), `samples` (texture reads, counted as work is) and `open`
+    \\(loops whose count is not a constant, counted once)
     \\  --json FILE       also write them as JSON (bulg.stats/1)
-    \\  --baseline FILE   compare with a --json written before: exit 1 if a stage's size,
-    \\                    unrolled size or work grew by more than --tolerance (10 by
-    \\                    default: percent);
+    \\  --baseline FILE   compare with a --json written before: exit 1 if a stage's size
+    \\                    or work grew by more than --tolerance (10 by default: percent);
     \\                    a stage the baseline does not have is said, not failed
     },
     .{ .name = "reflect", .synopsis = "bulg reflect FILE...", .text =
@@ -375,7 +374,7 @@ fn stats(gpa: std.mem.Allocator, io: std.Io, raw: []const [:0]const u8, out: *st
         },
         else => |x| return x,
     };
-    for (cmp.grew) |c| try out.print("grew past {d}%: {s} ({t}): size {d} -> {d}, unrolled {d} -> {d}, work {d} -> {d}\n", .{ tolerance, c.program, c.stage, c.was.?.size, c.now.size, c.was.?.unrolled, c.now.unrolled, c.was.?.work, c.now.work });
+    for (cmp.grew) |c| try out.print("grew past {d}%: {s} ({t}): size {d} -> {d}, work {d} -> {d}\n", .{ tolerance, c.program, c.stage, c.was.?.size, c.now.size, c.was.?.work, c.now.work });
     for (cmp.new) |c| try out.print("not in the baseline: {s} ({t})\n", .{ c.program, c.stage });
     try out.print("against {s}: {d} stages grew past {d}%, {d} shrank past it, {d} new\n", .{ bp, cmp.grew.len, tolerance, cmp.shrank, cmp.new.len });
     if (cmp.shrank > 0 and cmp.grew.len == 0) try out.print("(the baseline can be written again: bulg stats --json {s})\n", .{bp});
