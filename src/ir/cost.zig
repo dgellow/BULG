@@ -1,13 +1,9 @@
 //! What a stage costs once a GPU compiler has inlined every call, as Metal's does:
 //!
 //! - `size`: its code with each call replaced by its callee (a function called eight times
-//!   is compiled eight times). Compile time follows it: over Kykeon's 74 programs, each
-//!   pipeline compiled alone by metal-tt (2026-11-29), the back end's time against `size`
-//!   correlates 0.87 (log-log; 0.84 linear) on an M5 and 0.80 on an A14.
-//! - `unrolled`: that with every loop of a constant count unrolled. It does not predict
-//!   compile time (0.64 on the same pipelines; unrolling only loops under a limit is never
-//!   better than `size`, and equal to it below about 500 nodes): it says how large a stage
-//!   would be unrolled.
+//!   is compiled eight times). Metal's compile time follows it.
+//! - `unrolled`: that with every loop of a constant count unrolled: how large a stage would
+//!   be unrolled, not what it costs to compile (a compiler keeps its loops).
 //! - `work`: the nodes one invocation runs (a loop of a constant count that many times, a
 //!   branch the larger of its two); `samples`: its texture reads, counted as `work` is.
 //!
