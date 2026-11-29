@@ -13,7 +13,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 bad=0
-(cd "$dir" && "$root/zig-out/bin/bulg" emit --dialect msl --out "$out" *.bulg) || exit 1
+"$root/zig-out/bin/bulg" emit --dialect msl --root "$dir" --out "$out" || exit 1
 files=0
 for f in "$out"/*.metal; do
   [ -e "$f" ] || { echo "metal tree: bulg emit wrote nothing"; exit 1; }

@@ -17,7 +17,7 @@ pub fn main(init: std.process.Init) !u8 {
     if (args.len < 2) return 2;
     const update = args.len > 2 and std.mem.eql(u8, args[2], "--update");
     var err_buf: [4096]u8 = undefined;
-    var err_w = std.Io.File.stderr().writer(io, &err_buf);
+    var err_w = std.Io.File.stderr().writerStreaming(io, &err_buf);
     const err = &err_w.interface;
     defer err.flush() catch {};
 
@@ -93,6 +93,21 @@ pub fn main(init: std.process.Init) !u8 {
                     differ += 1;
                 }
             };
+        }
+        // and the MSL manifest (what `bulg emit --dialect msl --manifest` writes)
+        var mbuf: std.Io.Writer.Allocating = .init(gpa);
+        defer mbuf.deinit();
+        try (try bulg.manifest.make(&s, .msl, arena)).writeJson(&mbuf.writer);
+        texts += 1;
+        if (update) {
+            try expected.writeFile(io, .{ .sub_path = "manifest.msl.json", .data = mbuf.written() });
+        } else {
+            const want = expected.readFileAlloc(io, "manifest.msl.json", gpa, .limited(1 << 20)) catch "";
+            defer if (want.len > 0) gpa.free(want);
+            if (!std.mem.eql(u8, want, mbuf.written())) {
+                try err.print("golden: {s}/expected/manifest.msl.json differs from the manifest now:\n{s}\n", .{ name, mbuf.written() });
+                differ += 1;
+            }
         }
         texts += 1;
         if (update) {

@@ -30,6 +30,7 @@ pub const meta = @import("sema/meta.zig");
 pub const MetaSchema = meta.Schema;
 /// The emitters: GLSL ES 3.00, GLSL 3.30 and MSL.
 pub const emit = @import("emit/emit.zig");
+pub const manifest = @import("emit/manifest.zig");
 pub const reflect = @import("reflect/Reflection.zig");
 pub const zig_gen = @import("reflect/zig.zig");
 pub const reflection_json = @import("reflect/json.zig");
@@ -53,6 +54,7 @@ test {
     _ = @import("emit/emit.zig");
     _ = @import("emit/msl.zig");
     _ = @import("emit/tests.zig");
+    _ = @import("emit/manifest.zig");
     _ = @import("ir/reach.zig");
     _ = @import("reflect/Reflection.zig");
     _ = @import("reflect/tests.zig");
