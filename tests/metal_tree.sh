@@ -14,7 +14,10 @@ out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 bad=0
 (cd "$dir" && "$root/zig-out/bin/bulg" emit --dialect msl --out "$out" *.bulg) || exit 1
+files=0
 for f in "$out"/*.metal; do
+  [ -e "$f" ] || { echo "metal tree: bulg emit wrote nothing"; exit 1; }
+  files=$((files + 1))
   name=$(basename "$f" .metal)
   n=$(grep -cE "^\[\[(vertex|fragment)\]\] [A-Za-z_]+ $name\(" "$f")
   if [ "$n" -ne 1 ]; then
@@ -27,5 +30,6 @@ if [ -n "$dups" ]; then
   echo "entry points in two files: $dups"
   bad=1
 fi
+[ "$bad" -eq 0 ] && echo "names: $files files, each named for its entry point, none in two"
 "$root/tests/metal_compile.sh" "$out" || bad=1
 [ "$bad" -eq 0 ]
