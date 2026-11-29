@@ -68,7 +68,8 @@ Language for Graphics, and its files are `.bulg`.
 - `Source` (line and column of a span), `Diagnostic` (stable codes E0001-E0007, a list with
   a limit, rendering with a caret), `Limits`, `Token`, `Lexer.tokenize`.
 - `cost`: what a stage costs once every call is inlined, after specialisation: its size,
-  its size with loops of a constant count unrolled (which compile time follows), the work
+  its size with every loop of a constant count unrolled (an upper bound: a compiler
+  unrolls only short loops), the work
   and texture reads of one invocation. `bulg stats` prints a tree's, writes them as JSON
   (bulg.stats/1) and compares a run with a baseline; `zig build check` holds the golden
   tree's.
