@@ -1,0 +1,32 @@
+{
+  "format": "bulg.manifest/1",
+  "dialect": "msl",
+  "functions": [
+    { "entry": "fullscreen_vert", "stage": "vertex", "file": "fullscreen_vert.metal" },
+    { "entry": "world_main_frag_87c6b8738181", "stage": "fragment", "file": "world_main_frag_87c6b8738181.metal" },
+    { "entry": "flat_frag", "stage": "fragment", "file": "flat_frag.metal" },
+    { "entry": "lifted_vert_609df2cb8c99", "stage": "vertex", "file": "lifted_vert_609df2cb8c99.metal" },
+    { "entry": "world_main_frag_1b4677c6a3f8", "stage": "fragment", "file": "world_main_frag_1b4677c6a3f8.metal" },
+    { "entry": "world_main_frag_cb1c916bfffc", "stage": "fragment", "file": "world_main_frag_cb1c916bfffc.metal" },
+    { "entry": "wave_vert", "stage": "vertex", "file": "wave_vert.metal" },
+    { "entry": "shade_frag", "stage": "fragment", "file": "shade_frag.metal" },
+    { "entry": "shade_frag_bc47d84a0aeb", "stage": "fragment", "file": "shade_frag_bc47d84a0aeb.metal" },
+    { "entry": "wave_vert_1439339f94be", "stage": "vertex", "file": "wave_vert_1439339f94be.metal" },
+    { "entry": "wave_vert_f730508744b4", "stage": "vertex", "file": "wave_vert_f730508744b4.metal" }
+  ],
+  "programs": [
+    { "name": "dune", "vertex": { "entry": "fullscreen_vert", "file": "fullscreen_vert.metal" }, "fragment": { "entry": "world_main_frag_87c6b8738181", "file": "world_main_frag_87c6b8738181.metal" } },
+    { "name": "flat_a", "vertex": { "entry": "fullscreen_vert", "file": "fullscreen_vert.metal" }, "fragment": { "entry": "flat_frag", "file": "flat_frag.metal" } },
+    { "name": "flat_b", "vertex": { "entry": "fullscreen_vert", "file": "fullscreen_vert.metal" }, "fragment": { "entry": "flat_frag", "file": "flat_frag.metal" } },
+    { "name": "flat_c", "vertex": { "entry": "fullscreen_vert", "file": "fullscreen_vert.metal" }, "fragment": { "entry": "flat_frag", "file": "flat_frag.metal" } },
+    { "name": "lifted", "vertex": { "entry": "lifted_vert_609df2cb8c99", "file": "lifted_vert_609df2cb8c99.metal" }, "fragment": { "entry": "flat_frag", "file": "flat_frag.metal" } },
+    { "name": "reef", "vertex": { "entry": "fullscreen_vert", "file": "fullscreen_vert.metal" }, "fragment": { "entry": "world_main_frag_1b4677c6a3f8", "file": "world_main_frag_1b4677c6a3f8.metal" } },
+    { "name": "reef_plain", "vertex": { "entry": "fullscreen_vert", "file": "fullscreen_vert.metal" }, "fragment": { "entry": "world_main_frag_cb1c916bfffc", "file": "world_main_frag_cb1c916bfffc.metal" } },
+    { "name": "quiet", "vertex": { "entry": "wave_vert", "file": "wave_vert.metal" }, "fragment": { "entry": "shade_frag", "file": "shade_frag.metal" } },
+    { "name": "loud", "vertex": { "entry": "wave_vert", "file": "wave_vert.metal" }, "fragment": { "entry": "shade_frag_bc47d84a0aeb", "file": "shade_frag_bc47d84a0aeb.metal" } },
+    { "name": "moved", "vertex": { "entry": "wave_vert_1439339f94be", "file": "wave_vert_1439339f94be.metal" }, "fragment": { "entry": "shade_frag", "file": "shade_frag.metal" } },
+    { "name": "moved_too", "vertex": { "entry": "wave_vert_1439339f94be", "file": "wave_vert_1439339f94be.metal" }, "fragment": { "entry": "shade_frag", "file": "shade_frag.metal" } },
+    { "name": "moved_far", "vertex": { "entry": "wave_vert_f730508744b4", "file": "wave_vert_f730508744b4.metal" }, "fragment": { "entry": "shade_frag", "file": "shade_frag.metal" } },
+    { "name": "still", "vertex": { "entry": "wave_vert", "file": "wave_vert.metal" }, "fragment": { "entry": "shade_frag", "file": "shade_frag.metal" } }
+  ]
+}

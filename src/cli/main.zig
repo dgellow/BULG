@@ -1,47 +1,79 @@
 //! The `bulg` command: the library on files. It is the only part of the package that
-//! touches the file system.
-//!
-//!   bulg parse FILE...   parse each file; print diagnostics and how many files parsed
-//!   bulg check [--meta-schema FILE] FILE...
-//!                         check the files as the modules of one session: print
-//!                         diagnostics, how many modules check and programs link
-//!   bulg emit [--dialect es300|glsl330|msl] --out DIR FILE...
-//!                         check the files, and write each linked program's stages as
-//!                         DIR/NAME.vert and DIR/NAME.frag; MSL: each function once, as
-//!                         DIR/ENTRY.metal (the programs that share a stage share its
-//!                         file: the directory links into one library as it is)
-//!   bulg gen --root DIR [--dialect D]... [--meta-schema FILE] --out FILE [--depfile FILE]
-//!                         the shader tree under DIR (every .bulg file, named by its
-//!                         path in DIR) as one Zig source: texts and reflection
-//!   bulg set-default --root DIR [--meta-schema FILE] MODULE NAME VALUE...
-//!   bulg set-default --root DIR [--meta-schema FILE] --from FILE
-//!                         write a param's default into its source (MODULE is its path
-//!                         in DIR without .bulg); --from takes lines `MODULE NAME
-//!                         VALUE...` (`#` starts a comment). The tree is checked with
-//!                         the new values first: on an error nothing is written
-//!
-//! `--meta-schema` names the host's metadata keys, as ZON (bulg.MetaSchema): with it, a
-//! key that neither BULG nor the schema has is an error.
-//!   bulg reflect FILE...  check the files, and print every program's reflection as JSON
-//!                         (bulg.reflection/1)
-//!   bulg print [--shape] FILE
-//!                         print FILE's tree as canonical text (comments are not kept;
-//!                         exit 1 if it does not parse); --shape puts every operand in
-//!                         parentheses, to compare two trees
+//! touches the file system. `bulg --help` (or `bulg help COMMAND`, `bulg COMMAND --help`)
+//! says what each command does: `commands` below.
 
 const std = @import("std");
 const bulg = @import("bulg");
 
-const usage =
-    \\usage: bulg parse FILE...
-    \\       bulg check [--meta-schema FILE] FILE...
-    \\       bulg emit [--dialect es300|glsl330|msl] --out DIR FILE...
-    \\       bulg gen --root DIR [--dialect D]... [--meta-schema FILE] --out FILE [--depfile FILE]
-    \\       bulg set-default --root DIR [--meta-schema FILE] (MODULE NAME VALUE... | --from FILE)
-    \\       bulg reflect FILE...
-    \\       bulg print [--shape] FILE
-    \\
-;
+/// What each command takes and does: `bulg --help` prints them all, `bulg help COMMAND`
+/// and `bulg COMMAND --help` one.
+const Command = struct { name: []const u8, synopsis: []const u8, text: []const u8 };
+const commands = [_]Command{
+    .{ .name = "parse", .synopsis = "bulg parse FILE...", .text =
+    \\parse each file; print diagnostics and how many files parsed
+    },
+    .{ .name = "check", .synopsis = "bulg check [--meta-schema FILE] FILE...", .text =
+    \\check the files as the modules of one session: print diagnostics, how many
+    \\modules check and programs link
+    },
+    .{ .name = "emit", .synopsis = "bulg emit [--dialect D] [--meta-schema FILE] [--manifest FILE] --out DIR (--root DIR | FILE...)", .text =
+    \\check the modules, and write each linked program's stages into the --out DIR:
+    \\  --dialect es300|glsl330|msl   (glsl330) GLSL: NAME.vert and NAME.frag a program;
+    \\                                MSL: each function once, as ENTRY.metal (the
+    \\                                programs that share a stage share its file, so the
+    \\                                directory links into one library as it is)
+    \\  --root DIR                    the tree under DIR, every .bulg file named by its
+    \\                                path in DIR (as `bulg gen` names them); without it,
+    \\                                the FILEs, named by their paths as given (an import
+    \\                                resolves against those names)
+    \\  --manifest FILE               also write what was written as JSON
+    \\                                (bulg.manifest/1): each file with its entry point
+    \\                                and stage, and each program's stages' entry points
+    \\                                and files, for tools that build a library from them
+    \\  --meta-schema FILE            the host's metadata keys (see `gen`)
+    },
+    .{ .name = "gen", .synopsis = "bulg gen --root DIR [--dialect D]... [--meta-schema FILE] --out FILE [--depfile FILE]", .text =
+    \\the shader tree under DIR (every .bulg file, named by its path in DIR) as one Zig
+    \\source: the texts in each --dialect (es300 and glsl330 by default) and the
+    \\reflection. --meta-schema names the host's metadata keys, as ZON
+    \\(bulg.MetaSchema): with it, a key that neither BULG nor the schema has is an error.
+    \\--depfile writes `OUT: every source`, for a build system
+    },
+    .{ .name = "set-default", .synopsis = "bulg set-default --root DIR [--meta-schema FILE] (MODULE NAME VALUE... | --from FILE)", .text =
+    \\write a param's default into its source (MODULE is its path in DIR without .bulg);
+    \\--from takes lines `MODULE NAME VALUE...` (`#` starts a comment). The tree is
+    \\checked with the new values first: on an error nothing is written
+    },
+    .{ .name = "reflect", .synopsis = "bulg reflect FILE...", .text =
+    \\check the files, and print every program's reflection as JSON (bulg.reflection/1)
+    },
+    .{ .name = "print", .synopsis = "bulg print [--shape] FILE", .text =
+    \\print FILE's tree as canonical text (comments are not kept; exit 1 if it does not
+    \\parse); --shape puts every operand in parentheses, to compare two trees
+    },
+};
+
+const usage = blk: {
+    var u: []const u8 = "usage:";
+    for (commands, 0..) |c, i| u = u ++ (if (i == 0) " " else "       ") ++ c.synopsis ++ "\n";
+    break :blk u ++ "       bulg --help | bulg help COMMAND | bulg COMMAND --help\n";
+};
+
+fn help(w: *std.Io.Writer, only: ?[]const u8) !u8 {
+    for (commands) |c| {
+        if (only) |o| if (!std.mem.eql(u8, o, c.name)) continue;
+        try w.print("{s}\n", .{c.synopsis});
+        var it = std.mem.splitScalar(u8, c.text, '\n');
+        while (it.next()) |line| try w.print("    {s}\n", .{line});
+        if (only != null) return 0;
+        try w.writeByte('\n');
+    }
+    if (only) |o| {
+        try w.print("no command `{s}`\n{s}", .{ o, usage });
+        return 2;
+    }
+    return 0;
+}
 
 pub fn main(init: std.process.Init) !u8 {
     const gpa = init.gpa;
@@ -50,14 +82,19 @@ pub fn main(init: std.process.Init) !u8 {
     const args = try init.minimal.args.toSlice(arena);
 
     var out_buf: [64 * 1024]u8 = undefined;
-    var out_w = std.Io.File.stdout().writer(io, &out_buf);
+    // streaming, not positional: a positional writer on a redirected stdout writes at its
+    // own offset, over what else the file holds (a build's log)
+    var out_w = std.Io.File.stdout().writerStreaming(io, &out_buf);
     const out = &out_w.interface;
     var err_buf: [16 * 1024]u8 = undefined;
-    var err_w = std.Io.File.stderr().writer(io, &err_buf);
+    var err_w = std.Io.File.stderr().writerStreaming(io, &err_buf);
     const err = &err_w.interface;
     defer out.flush() catch {};
     defer err.flush() catch {};
 
+    if (args.len >= 2 and (std.mem.eql(u8, args[1], "--help") or std.mem.eql(u8, args[1], "-h"))) return help(out, null);
+    if (args.len >= 2 and std.mem.eql(u8, args[1], "help")) return help(out, if (args.len > 2) args[2] else null);
+    if (args.len >= 3 and (std.mem.eql(u8, args[2], "--help") or std.mem.eql(u8, args[2], "-h"))) return help(out, args[1]);
     if (args.len < 3) {
         try err.writeAll(usage);
         return 2;
@@ -173,58 +210,89 @@ fn load(gpa: std.mem.Allocator, io: std.Io, s: *bulg.Session, files: []const [:0
 fn emit(gpa: std.mem.Allocator, io: std.Io, raw: []const [:0]const u8, out: *std.Io.Writer, err: *std.Io.Writer) !u8 {
     var dialect: bulg.emit.Dialect = .glsl330;
     var dir: ?[]const u8 = null;
+    var root: ?[]const u8 = null;
+    var manifest_path: ?[]const u8 = null;
+    var schema_path: ?[]const u8 = null;
     var i: usize = 0;
     while (i + 1 < raw.len and std.mem.startsWith(u8, raw[i], "--")) : (i += 2) {
+        const v = raw[i + 1];
         if (std.mem.eql(u8, raw[i], "--out")) {
-            dir = raw[i + 1];
+            dir = v;
+        } else if (std.mem.eql(u8, raw[i], "--root")) {
+            root = v;
+        } else if (std.mem.eql(u8, raw[i], "--manifest")) {
+            manifest_path = v;
+        } else if (std.mem.eql(u8, raw[i], "--meta-schema")) {
+            schema_path = v;
         } else if (std.mem.eql(u8, raw[i], "--dialect")) {
-            dialect = std.meta.stringToEnum(bulg.emit.Dialect, raw[i + 1]) orelse {
-                try err.print("unknown dialect `{s}` (es300, glsl330, msl)\n", .{raw[i + 1]});
+            dialect = std.meta.stringToEnum(bulg.emit.Dialect, v) orelse {
+                try err.print("unknown dialect `{s}` (es300, glsl330, msl)\n", .{v});
                 return 2;
             };
         } else break;
     }
+    const files = raw[i..];
+    // a tree, or files: not both, not neither
     const out_dir = dir orelse {
         try err.writeAll(usage);
         return 2;
     };
-    const files = raw[i..];
-    var s: bulg.Session = .init(gpa, .{});
+    if ((root != null) == (files.len > 0)) {
+        try err.writeAll(usage);
+        return 2;
+    }
+    var schema_arena: std.heap.ArenaAllocator = .init(gpa);
+    defer schema_arena.deinit();
+    var schema: ?bulg.MetaSchema = null;
+    if (schema_path) |sp| schema = (try loadSchema(gpa, io, schema_arena.allocator(), sp, err)) orelse return 1;
+    var s: bulg.Session = .init(gpa, .{ .meta_schema = if (schema) |*sc| sc else null });
     defer s.deinit();
-    if (!try load(gpa, io, &s, files, err)) return 1;
+    const a = s.arena();
+    if (root) |r| {
+        for (try readTree(gpa, io, a, r, s.limits)) |f| _ = try s.addSource(f.name, f.text);
+    } else if (!try load(gpa, io, &s, files, err)) return 1;
     try s.analyze();
     for (s.diagnostics()) |d| try d.render(err, s.source(d.span.src));
+    if (root == null) for (s.diagnostics()) |d| if (d.code == .unknown_module) {
+        // the usual cause: files given by paths that are not the names their imports use
+        try err.writeAll("note: modules are named by their paths as given, relative to the current directory; to name them by their path in a tree, pass --root DIR\n");
+        break;
+    };
     const cwd = std.Io.Dir.cwd();
     cwd.createDirPath(io, out_dir) catch {};
     var d = try cwd.openDir(io, out_dir, .{});
     defer d.close(io);
-    var written: usize = 0;
     var programs: usize = 0;
-    // MSL: the entry points written so far (a name is one text: `emit.entryName`)
-    var entries: std.StringHashMapUnmanaged(void) = .empty;
-    for (s.programs) |*p| {
-        if (p.is_template) continue;
+    for (s.programs) |*p| if (!p.is_template) {
         programs += 1;
-        if (!s.programChecked(p)) continue;
-        const ok = for ([_]bulg.Ir.Stage{ .vertex, .fragment }) |stage| {
-            var why: []const u8 = "";
-            var e = bulg.emit.emitWhy(&s, p, stage, dialect, gpa, &why) catch |x| switch (x) {
-                error.Unsupported => {
-                    try err.print("{s} ({t}): {t} cannot say {s} yet\n", .{ p.name, stage, dialect, why });
-                    break false;
-                },
-                else => |y| return y,
-            };
-            defer e.deinit(gpa);
-            const name = if (dialect == .msl) blk: {
-                const entry = try bulg.emit.entryName(&s, p, stage, s.arena());
-                if ((try entries.getOrPut(s.arena(), entry)).found_existing) continue;
-                break :blk try std.fmt.allocPrint(s.arena(), "{s}.metal", .{entry});
-            } else try std.fmt.allocPrint(s.arena(), "{s}.{s}", .{ p.name, dialect.extension(stage) });
-            try d.writeFile(io, .{ .sub_path = name, .data = e.text });
-        } else true;
-        if (ok) written += 1;
+    };
+    const m = try bulg.manifest.make(&s, dialect, a);
+    // each file once (MSL: a function the programs that share it share), from the first
+    // program it is a stage of
+    var failed: std.StringHashMapUnmanaged(void) = .empty;
+    for (m.functions) |f| {
+        var why: []const u8 = "";
+        var e = bulg.emit.emitWhy(&s, f.program, f.stage, dialect, gpa, &why) catch |x| switch (x) {
+            error.Unsupported => {
+                try err.print("{s} ({t}): {t} cannot say {s} yet\n", .{ f.program.name, f.stage, dialect, why });
+                try failed.put(a, f.file, {});
+                continue;
+            },
+            else => |y| return y,
+        };
+        defer e.deinit(gpa);
+        try d.writeFile(io, .{ .sub_path = f.file, .data = e.text });
     }
+    var written: usize = 0;
+    for (m.programs) |p| {
+        if (!failed.contains(p.vertex.file) and !failed.contains(p.fragment.file)) written += 1;
+    }
+    if (manifest_path) |mp| if (failed.count() == 0) {
+        var buf: std.Io.Writer.Allocating = .init(gpa);
+        defer buf.deinit();
+        try m.writeJson(&buf.writer);
+        try cwd.writeFile(io, .{ .sub_path = mp, .data = buf.written() });
+    };
     try out.print("{d} of {d} programs emitted ({t})\n", .{ written, programs, dialect });
     return if (s.errorCount() == 0 and written == programs) 0 else 1;
 }

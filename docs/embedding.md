@@ -84,11 +84,18 @@ if (s.programChecked(p)) {
 ## From the command line: `bulg`
 
 ```
+bulg --help, bulg help COMMAND      what each command takes
 bulg parse FILE...                  diagnostics, and how many files parse
 bulg check [--meta-schema F] FILE...   the files as one session: how many modules
                                      check and programs link
-bulg emit --dialect D --out DIR FILE...   DIR/NAME.vert and DIR/NAME.frag (es300, glsl330),
-                                     DIR/NAME.vert.metal and .frag.metal (msl)
+bulg emit --dialect D --out DIR (--root DIR | FILE...) [--manifest F]
+                                     DIR/NAME.vert and DIR/NAME.frag (es300, glsl330);
+                                     msl: each function once, DIR/ENTRY.metal (a stage
+                                     programs share is one file: the directory links
+                                     into one library as it is). --root names modules
+                                     by their path in the tree, as gen does; --manifest
+                                     writes the files, their entry points and each
+                                     program's stages as JSON (bulg.manifest/1)
 bulg gen --root DIR --out FILE.zig  what addShaderTree runs (with --meta-schema F
                                      when it is given one)
 bulg set-default --root DIR MODULE NAME VALUE...
