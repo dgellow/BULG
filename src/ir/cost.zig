@@ -38,10 +38,20 @@ pub const Cost = struct {
     }
 };
 
+pub const Options = struct {
+    /// a loop of a constant count is unrolled in `unrolled` when its body that many times
+    /// is at most this (in `unrolled`'s units); a longer one is counted once, as kept
+    unroll_limit: u64 = std.math.maxInt(u64),
+};
+
 /// What `info`, a stage of `prog`, costs from its `main`.
 pub fn stage(s: *const Session, prog: *const Ir.Program, info: Ir.StageInfo, a: std.mem.Allocator) Error!Cost {
+    return stageWith(s, prog, info, .{}, a);
+}
+
+pub fn stageWith(s: *const Session, prog: *const Ir.Program, info: Ir.StageInfo, options: Options, a: std.mem.Allocator) Error!Cost {
     var r = try reach.stage(s, prog, info, a);
-    var c: Counter = .{ .s = s, .r = &r, .a = a };
+    var c: Counter = .{ .s = s, .r = &r, .a = a, .options = options };
     return c.function(info.main);
 }
 
@@ -49,6 +59,7 @@ const Counter = struct {
     s: *const Session,
     r: *reach.Reach,
     a: std.mem.Allocator,
+    options: Options = .{},
     /// each function's cost, once (the checker refuses recursion)
     memo: std.AutoHashMapUnmanaged(Ir.Ref, Cost) = .empty,
 
@@ -85,7 +96,8 @@ const Counter = struct {
                 const each = (try c.expr(mi, d.cond)).add(try c.expr(mi, d.step)).add(try c.stmt(mi, d.body));
                 var out = head.add(.{ .size = each.size, .open_loops = each.open_loops });
                 if (c.trips(mi, d)) |n| {
-                    out.unrolled +|= each.unrolled *| n;
+                    const all = each.unrolled *| n;
+                    out.unrolled +|= if (all <= c.options.unroll_limit) all else each.unrolled;
                     out.work +|= each.work *| n;
                     out.samples +|= each.samples *| n;
                 } else {
@@ -313,12 +325,12 @@ test "a folded condition costs only the branch taken; an open loop is counted on
 pub const Entry = struct { program: []const u8, stage: Ir.Stage, cost: Cost };
 
 /// Every built program's stages (templates are not built), the largest unrolled first.
-pub fn tree(s: *const Session, a: std.mem.Allocator) Error![]Entry {
+pub fn tree(s: *const Session, options: Options, a: std.mem.Allocator) Error![]Entry {
     var out: std.ArrayList(Entry) = .empty;
     for (s.programs) |*p| {
         if (p.is_template) continue;
-        if (p.vertex) |v| try out.append(a, .{ .program = p.name, .stage = .vertex, .cost = try stage(s, p, v, a) });
-        if (p.fragment) |f| try out.append(a, .{ .program = p.name, .stage = .fragment, .cost = try stage(s, p, f, a) });
+        if (p.vertex) |v| try out.append(a, .{ .program = p.name, .stage = .vertex, .cost = try stageWith(s, p, v, options, a) });
+        if (p.fragment) |f| try out.append(a, .{ .program = p.name, .stage = .fragment, .cost = try stageWith(s, p, f, options, a) });
     }
     std.mem.sort(Entry, out.items, {}, struct {
         fn lt(_: void, x: Entry, y: Entry) bool {

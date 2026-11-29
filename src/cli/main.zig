@@ -317,6 +317,7 @@ fn stats(gpa: std.mem.Allocator, io: std.Io, raw: []const [:0]const u8, out: *st
     var baseline_path: ?[]const u8 = null;
     var schema_path: ?[]const u8 = null;
     var tolerance: f64 = 10;
+    var options: bulg.cost.Options = .{};
     var i: usize = 0;
     while (i + 1 < raw.len and std.mem.startsWith(u8, raw[i], "--")) : (i += 2) {
         const v = raw[i + 1];
@@ -328,6 +329,11 @@ fn stats(gpa: std.mem.Allocator, io: std.Io, raw: []const [:0]const u8, out: *st
             baseline_path = v;
         } else if (std.mem.eql(u8, raw[i], "--meta-schema")) {
             schema_path = v;
+        } else if (std.mem.eql(u8, raw[i], "--unroll-limit")) {
+            options.unroll_limit = std.fmt.parseInt(u64, v, 10) catch {
+                try err.print("--unroll-limit takes a count of nodes, not `{s}`\n", .{v});
+                return 2;
+            };
         } else if (std.mem.eql(u8, raw[i], "--tolerance")) {
             tolerance = std.fmt.parseFloat(f64, v) catch {
                 try err.print("--tolerance takes a percent, not `{s}`\n", .{v});
@@ -353,7 +359,7 @@ fn stats(gpa: std.mem.Allocator, io: std.Io, raw: []const [:0]const u8, out: *st
     try s.analyze();
     for (s.diagnostics()) |d| try d.render(err, s.source(d.span.src));
     if (s.errorCount() > 0) return 1;
-    const entries = try bulg.cost.tree(&s, a);
+    const entries = try bulg.cost.tree(&s, options, a);
     try out.print("{s:>9} {s:>10} {s:>11} {s:>8} {s:>5}  program (stage)\n", .{ "size", "unrolled", "work", "samples", "open" });
     for (entries) |e| try out.print("{d:>9} {d:>10} {d:>11} {d:>8} {d:>5}  {s} ({t})\n", .{ e.cost.size, e.cost.unrolled, e.cost.work, e.cost.samples, e.cost.open_loops, e.program, e.stage });
     const cwd = std.Io.Dir.cwd();
